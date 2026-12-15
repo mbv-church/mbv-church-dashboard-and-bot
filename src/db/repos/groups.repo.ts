@@ -366,7 +366,7 @@ export class GroupsRepo {
    */
   async personName(ref: PersonRef): Promise<string | null> {
     const { rows } = ref.kind === 'user'
-      ? await this.db.query<{ name: string | null }>('SELECT full_name AS name FROM users WHERE id = $1 AND registration_no IS NOT NULL', [ref.id])
+      ? await this.db.query<{ name: string | null }>('SELECT full_name AS name FROM users WHERE id = $1 AND (registration_no IS NOT NULL OR intake_at IS NOT NULL)', [ref.id])
       : await this.db.query<{ name: string | null }>('SELECT full_name AS name FROM persons WHERE id = $1 AND archived_at IS NULL', [ref.id]);
     if (!rows[0]) return null;
     return rows[0].name?.trim() || 'Без имени';
@@ -527,9 +527,9 @@ export class GroupsRepo {
               COALESCE(NULLIF(btrim(lu.full_name), ''), NULLIF(btrim(lp.full_name), '')) AS linked_leader,
               COALESCE(NULLIF(btrim(cu.full_name), ''), NULLIF(btrim(cp.full_name), '')) AS linked_co_leader
          FROM (${withDirection('groups')} WHERE g.archived_at IS NULL) x
-         LEFT JOIN users lu ON lu.id = x.leader_user_id AND lu.registration_no IS NOT NULL
+         LEFT JOIN users lu ON lu.id = x.leader_user_id AND (lu.registration_no IS NOT NULL OR lu.intake_at IS NOT NULL)
          LEFT JOIN persons lp ON lp.id = x.leader_person_id AND lp.archived_at IS NULL
-         LEFT JOIN users cu ON cu.id = x.co_leader_user_id AND cu.registration_no IS NOT NULL
+         LEFT JOIN users cu ON cu.id = x.co_leader_user_id AND (cu.registration_no IS NOT NULL OR cu.intake_at IS NOT NULL)
          LEFT JOIN persons cp ON cp.id = x.co_leader_person_id AND cp.archived_at IS NULL
         ORDER BY x.no NULLS LAST, x.created_at, x.id`,
     );

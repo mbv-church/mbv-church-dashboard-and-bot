@@ -16,7 +16,7 @@ export function expectedVersion(value: unknown): number {
   return value;
 }
 
-export function campaignFields(input: Record<string, unknown>): CampaignFields {
+export function campaignFields(input: Record<string, unknown>, historical = false): CampaignFields {
   const title = typeof input.title === 'string' ? input.title.trim() : '';
   const description = typeof input.description === 'string' ? input.description.trim() : '';
   const { startDate, registrationOpen } = input;
@@ -26,7 +26,7 @@ export function campaignFields(input: Record<string, unknown>): CampaignFields {
     throw new EventError(400, 'Проверьте тему, даты и длительность кампании.');
   }
   const endDate = addEventDays(startDate, durationDays - 1);
-  const registrationClose = input.registrationClose ?? endDate;
+  const registrationClose = historical ? input.registrationClose ?? endDate : endDate;
   if (!isEventDate(endDate) || !isEventDate(registrationClose) || registrationOpen > registrationClose || registrationClose > endDate) {
     throw new EventError(400, 'Дата закрытия записи должна быть между открытием записи и окончанием кампании.');
   }
@@ -144,10 +144,10 @@ export class EventPrograms {
     return { channels: source.rows, answers: responses.rows };
   }
 
-  async openRegistration(now = new Date()): Promise<{ id: string; title: string; started: boolean } | null> {
-    const { rows } = await this.db.query<{ id: string; title: string; started: boolean }>(
-      `SELECT id, title, start_date <= $1 AS started FROM event_programs
-       WHERE ${CURRENT} AND $1 BETWEEN registration_open AND registration_close`, [moscowDate(now)],
+  async openRegistration(now = new Date()): Promise<{ id: string; title: string; started: boolean; endDate: string } | null> {
+    const { rows } = await this.db.query<{ id: string; title: string; started: boolean; endDate: string }>(
+      `SELECT id, title, start_date <= $1 AS started, end_date::text AS "endDate" FROM event_programs
+       WHERE ${CURRENT} AND $1 BETWEEN registration_open AND end_date`, [moscowDate(now)],
     );
     return rows[0] ?? null;
   }

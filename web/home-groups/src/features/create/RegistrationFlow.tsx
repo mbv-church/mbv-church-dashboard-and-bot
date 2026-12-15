@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import type { FormMeta } from '@contracts';
+import type { FormMeta, IntakeCampaign } from '@contracts';
 import { registrationCardUrl, registrationQrUrl } from '../../shared/api/base';
 import { ru } from '../../shared/i18n/ru';
 import { Button } from '../../shared/ui';
@@ -10,7 +10,8 @@ import { registrationSpec } from './specs';
 
 interface Registered {
   id: number;
-  registrationNo: number;
+  registrationNo?: number;
+  campaign?: IntakeCampaign;
   eventRegistration?: boolean;
 }
 
@@ -36,11 +37,7 @@ export function RegistrationFlow({
   // Новый ключ пересоздаёт форму целиком: проще и надёжнее, чем обнулять каждое поле и ошибки.
   const [round, setRound] = useState(0);
 
-  const registered = (c: CreatedRecord) => {
-    // Номер приходит всегда; без него карточку нечем подписать, поэтому такой ответ считаем сбоем сервера.
-    if (c.registrationNo === undefined) return;
-    setDone({ id: c.id, registrationNo: c.registrationNo, eventRegistration: c.eventRegistration });
-  };
+  const registered = (c: CreatedRecord) => setDone(c);
 
   if (done) {
     return (
@@ -55,10 +52,11 @@ export function RegistrationFlow({
       />
     );
   }
-  if (meta.campaignRegistrationId === null) return <p role="status">Запись на кампанию закрыта.</p>;
 
   return (
-    <RecordForm
+    <>
+      {meta.intakeCampaign && <p className={styles.hint}>В рамках кампании · {meta.intakeCampaign.title}</p>}
+      <RecordForm
       key={round}
       spec={spec}
       path="people/create"
@@ -67,8 +65,9 @@ export function RegistrationFlow({
       onClose={onClose}
       onCreated={registered}
       onBusyChange={onBusyChange}
-      footnote={footnote}
-    />
+      footnote={<>{meta.intakeCampaign && <p className={styles.hint}>Заявка также зарегистрирует участника на кампанию.</p>}{footnote}</>}
+      />
+    </>
   );
 }
 
@@ -85,27 +84,31 @@ function RegistrationDone({
 }) {
   const r = ru.create.registration;
   const [qrFailed, setQrFailed] = useState(false);
+  const number = done.registrationNo;
+  const lastDay = done.campaign?.lastDay.split('-').reverse().join('.');
   return (
     <div className={styles.done}>
       <p className={styles.doneText} role="status">
-        <span className={styles.doneTitle}>{r.doneTitle}</span> <span>{r.doneNumber(done.registrationNo)}</span>
+        <span className={styles.doneTitle}>{number === undefined ? 'Данные приняты' : r.doneTitle}</span>
+        {number !== undefined && <span>{r.doneNumber(number)}</span>}
+        {done.campaign && <><br />{done.campaign.title}<br />Последний день выдачи · {lastDay}</>}
       </p>
-      {qrFailed ? (
+      {number === undefined ? null : qrFailed ? (
         <p className={styles.hint}>{r.qrFailed}</p>
       ) : (
         <img
           className={styles.qr}
-          src={registrationQrUrl(done.id, done.eventRegistration ? done.registrationNo : undefined)}
-          alt={r.qrAlt(done.registrationNo)}
+          src={registrationQrUrl(done.id, done.eventRegistration ? number : undefined)}
+          alt={r.qrAlt(number)}
           width={200}
           height={200}
           onError={() => setQrFailed(true)}
         />
       )}
       <div className={styles.doneActions}>
-        <LinkButton href={registrationCardUrl(done.id, done.eventRegistration ? done.registrationNo : undefined)} variant="primary">
+        {number !== undefined && <LinkButton href={registrationCardUrl(done.id, done.eventRegistration ? number : undefined)} variant="primary">
           {r.printCard}
-        </LinkButton>
+        </LinkButton>}
         <Button onClick={onAnother}>{r.another}</Button>
         {onClose && <Button onClick={onClose}>{r.done}</Button>}
       </div>

@@ -1,3 +1,4 @@
+import { MaxRegistrationMenu } from './maxRegistrationMenu.js';
 import { ANSWER_REPLY, NOTICE_ACK, parseNoticeButton, STALE_BUTTON } from './placementNotice.js';
 import { ADMIN_CB, adminMenu, commandByLabel, retiredLabel } from '../admin/menu.js';
 import { AdminNotifier } from '../admin/notify.js';
@@ -52,9 +53,12 @@ export interface RouterOptions {
    * этот режим не включают: им нужно, чтобы уведомление ушло к моменту возврата.
    */
   backgroundNotify?: boolean;
+  maxMenuAudience?: string;
+  maxMenuSubmissions?: boolean;
 }
 
 export class Router {
+  private readonly maxMenu: MaxRegistrationMenu;
   private readonly admin: AdminFlow;
   private readonly notifier: AdminNotifier;
   private readonly background = new Set<Promise<void>>();
@@ -62,6 +66,10 @@ export class Router {
   constructor(private readonly deps: Deps, private readonly options: RouterOptions = {}) {
     this.admin = new AdminFlow(deps);
     this.notifier = new AdminNotifier(deps);
+    this.maxMenu = new MaxRegistrationMenu(
+      deps, options.maxMenuAudience ?? 'off', options.maxMenuSubmissions === true,
+      (request) => this.notifier.notifyRequest(request),
+    );
   }
 
   /** Ждёт уведомления, ушедшие в фон: нужно при остановке процесса и в тестах. */
@@ -126,6 +134,13 @@ export class Router {
       }
     }
 
+    const menuContext = {
+      update, platform, user,
+      sendAction: (action: OutAction) => this.send(platform, update.ctx, user.id, action),
+      sendCard: (number: number, title: string) => this.sendRegistrationCard(platform, update.ctx.chatId, number, {}, true, title),
+    };
+    if (await this.maxMenu.navigate(menuContext)) return;
+
     if (admin) {
       // Кнопки клавиатуры служителя: в Telegram приходят текстом, в MAX callback'ом.
       if (update.kind === 'callback' && update.data.startsWith(ADMIN_CB)) {
@@ -155,6 +170,7 @@ export class Router {
       return;
     }
 
+    if (await this.maxMenu.continue(menuContext)) return;
     const session = await this.deps.sessions.get(user.id);
     const managed = await managedCampaigns(this.deps.db);
     const open = managed ? await new EventPrograms(this.deps.db).openRegistration() : null;
@@ -392,10 +408,11 @@ export class Router {
     registrationNo: number,
     draft: Draft,
     campaign = false,
+    title?: string,
   ): Promise<void> {
-    const kitHelp = campaign ? 'Покажите этот QR на стойке регистрации, чтобы получить набор.' : T.kitByQr(KIT_DATE);
+    const kitHelp = campaign ? 'Назовите номер регистрации или покажите QR на стойке.' : T.kitByQr(KIT_DATE);
     try {
-      const caption = [
+      const caption = title ? [title, T.registrationNo(registrationNo), kitHelp].join('\n') : [
         T.registeredTitle,
         '',
         T.registrationNo(registrationNo),
@@ -422,7 +439,7 @@ export class Router {
         // Без фото, но с теми же данными: человеку нужен не только номер,
         // а полная сводка — так же, как если бы карточка отправилась.
         await platform.sendMessage(chatId, {
-          text: [T.registeredTitle, '', T.registrationNo(registrationNo), '', ...profileRows(draft), '', kitHelp]
+          text: title ? [title, T.registrationNo(registrationNo), kitHelp].join('\n') : [T.registeredTitle, '', T.registrationNo(registrationNo), '', ...profileRows(draft), '', kitHelp]
             .join('\n'),
         });
       } catch (fallbackErr) {

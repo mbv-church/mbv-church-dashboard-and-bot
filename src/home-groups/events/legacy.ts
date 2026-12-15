@@ -14,7 +14,7 @@ const uniqueIntegers = (value: unknown) => {
 
 export async function importLegacyCampaign(db: Pool, body: unknown, apply: boolean) {
   const b = record(body);
-  const fields = campaignFields(b);
+  const fields = campaignFields(b, true);
   const id = eventId(b.id);
   const users = uniqueIntegers(b.users);
   const requests = uniqueIntegers(b.requests);
@@ -166,13 +166,13 @@ export async function currentLegacyPreview(db: Pool, schedule: ScheduleOptions, 
 export async function connectCurrentLegacy(db: Pool, schedule: ScheduleOptions, body: unknown) {
   const b = record(body);
   if (b.confirm !== true) throw new EventError(400, 'Подтвердите сверенные данные кампании.');
-  const fields = campaignFields(record(b.fields));
+  const fields = campaignFields(record(b.fields), true);
   // Календарь восстанавливаем именно из действующего расписания, не из произвольной даты формы.
   if (fields.startDate !== schedule.startDate || fields.durationDays !== schedule.totalDays) throw new EventError(409, 'Расписание изменилось. Обновите сверку.');
   const prior = await db.query<{ creation_payload: Record<string, unknown> }>('SELECT creation_payload FROM event_programs WHERE id = $1', [eventId(b.key)]);
   if (prior.rows[0]) {
     const payload = prior.rows[0].creation_payload;
-    if (payload.current !== true || payload.fingerprint !== b.fingerprint || JSON.stringify(campaignFields(payload)) !== JSON.stringify(fields)) {
+    if (payload.current !== true || payload.fingerprint !== b.fingerprint || JSON.stringify(campaignFields(payload, true)) !== JSON.stringify(fields)) {
       throw new EventError(409, 'Этот ключ уже использован для другого переноса.');
     }
     return { id: eventId(b.key) };

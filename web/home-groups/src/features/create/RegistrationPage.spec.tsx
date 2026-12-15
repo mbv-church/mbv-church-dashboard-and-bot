@@ -90,6 +90,46 @@ describe('страница /registration: что на экране', () => {
 });
 
 describe('страница /registration: регистрация', () => {
+  test('без кампании стойка принимает заявку без номера, QR и печати', async () => {
+    await openPage({
+      'form-meta': () => json({ ...buildFormMeta(), campaignRegistrationId: null, intakeCampaign: null }),
+      'people/create': () => json({ ok: true, id: 41 }),
+    });
+    const user = userEvent.setup();
+    await user.type(fio(), 'Анна Петрова');
+    await user.type(phone(), '+7 911 000 11 22');
+    await user.selectOptions(status(), 'facilitate');
+    await user.click(submit());
+    expect(await screen.findByText('Данные приняты')).toBeInTheDocument();
+    expect(screen.queryByText(/Номер регистрации|Распечатать карточку|В рамках кампании/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: /QR/ })).not.toBeInTheDocument();
+  });
+
+  test('смена кампании сохраняет ответы и ключ повтора до подтверждения новых условий', async () => {
+    let opened = false;
+    const campaign = { id: 'march', title: 'Весенняя', lastDay: '2027-03-20' };
+    const fetchMock = await openPage({
+      'form-meta': () => json({ ...buildFormMeta(), campaignRegistrationId: opened ? campaign.id : null, intakeCampaign: opened ? campaign : null }),
+      'people/create': () => {
+        if (opened) return json({ ok: true, id: 41, registrationNo: 7, eventRegistration: true, campaign });
+        opened = true;
+        return json({ error: 'conflict', message: 'Условия участия изменились.' }, 409);
+      },
+    });
+    const user = userEvent.setup();
+    await user.type(fio(), 'Анна Петрова');
+    await user.type(phone(), '+7 911 000 11 22');
+    await user.selectOptions(status(), 'join');
+    await user.click(submit());
+    expect(await screen.findByText('В рамках кампании · Весенняя')).toBeInTheDocument();
+    expect(fio()).toHaveValue('Анна Петрова');
+    await user.click(submit());
+    expect(await screen.findByText('Номер регистрации №7')).toBeInTheDocument();
+    const submissions = posts(fetchMock);
+    expect(submissions[1]!.body.fields).toMatchObject({ campaignId: 'march', submissionKey: (submissions[0]!.body.fields as Record<string, string>).submissionKey });
+    expect(screen.getByText(/Последний день выдачи/)).toHaveTextContent('20.03.2027');
+  });
+
   test('без ФИО и телефона запрос не уходит', async () => {
     const fetchMock = await openPage({ 'people/create': OK });
     const user = userEvent.setup();
@@ -122,7 +162,7 @@ describe('страница /registration: регистрация', () => {
     expect(screen.getByText('Номер регистрации №7')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'QR регистрации №7' }).getAttribute('src')).toMatch(/\/api\/v1\/people\/41\/qr$/);
     expect(posts(fetchMock)).toEqual([
-      { path: 'people/create', body: { fields: { fio: 'Анна Петрова', phone: '+7 911 000 11 22', mdgStatus: 'join' } } },
+      { path: 'people/create', body: { fields: { submissionKey: expect.any(String), fio: 'Анна Петрова', phone: '+7 911 000 11 22', mdgStatus: 'join' } } },
     ]);
     // Страница по-прежнему не просит данных приложения, даже после сохранения: регистрация помечает устаревшими
     // и списки заявок, но их здесь никто не читает; справочник формы перечитаться может.

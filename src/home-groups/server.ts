@@ -1214,10 +1214,16 @@ export function createHomeGroupsServer(deps: HomeGroupsDeps) {
       sendJson(res, 200, view);
       return;
     }
-    if (path === KITS_PATH) { sendJson(res, 200, await deps.kits.view()); return; }
+    if (path === KITS_PATH) {
+      const campaign = new URL(req.url ?? path, 'http://localhost').searchParams.get('campaign') ?? undefined;
+      const [view, viewer] = await Promise.all([deps.kits.view(campaign), viewerOf(sid)]);
+      sendJson(res, 200, viewer ? { ...view, recent: view.recent.map((row) => kitPersonFor(row, viewer)) } : view);
+      return;
+    }
     if (path === KITS_ISSUED_PATH) {
       const viewer = await viewerOf(sid);
-      const view = await deps.kits.issued();
+      const campaign = new URL(req.url ?? path, 'http://localhost').searchParams.get('campaign') ?? undefined;
+      const view = await deps.kits.issued(campaign);
       sendJson(res, 200, viewer ? kitsIssuedFor(view, viewer) : view);
       return;
     }
@@ -1247,8 +1253,9 @@ export function createHomeGroupsServer(deps: HomeGroupsDeps) {
     if (path === '/api/v1/form-meta') {
       const viewer = await viewerOf(sid);
       if (!viewer) { sendJson(res, 401, { error: 'unauthorized' }); return; }
-      const campaignRegistrationId = deps.events && viewer.role !== 'readonly' ? await deps.registrar.campaignId() : undefined;
-      sendJson(res, 200, { ...await deps.formMeta(), campaignRegistrationId });
+      const intakeCampaign = deps.events && viewer.role !== 'readonly' ? await deps.registrar.campaign() : undefined;
+      const campaignRegistrationId = intakeCampaign === undefined ? undefined : intakeCampaign?.id ?? null;
+      sendJson(res, 200, { ...await deps.formMeta(), campaignRegistrationId, intakeCampaign });
       return;
     }
 

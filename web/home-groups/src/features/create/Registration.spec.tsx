@@ -109,6 +109,7 @@ describe('регистрация участника: форма', () => {
       'хочет присоединиться к Малой группе',
       'уже состоит в Малой группе',
       'ведёт Малую группу',
+      'готов вести встречи домашней группы',
     ]);
   });
 
@@ -182,6 +183,7 @@ describe('регистрация участника: форма', () => {
 
     await waitFor(() => expect(posts(fetchMock)).toHaveLength(1));
     expect(posts(fetchMock)[0]!.body.fields).toEqual({
+      submissionKey: expect.any(String),
       fio: 'Анна Петрова',
       phone: '+7 911 000 11 22',
       mdgStatus: 'leader',
@@ -200,7 +202,7 @@ describe('регистрация участника: форма', () => {
     // Ни церкви, ни ответа про группу, ни комментария: пустые поля не отправляются.
     expect(posts(fetchMock)[0]).toEqual({
       path: 'people/create',
-      body: { fields: { fio: 'Анна Петрова', phone: '+7 911 000 11 22' } },
+      body: { fields: { submissionKey: expect.any(String), fio: 'Анна Петрова', phone: '+7 911 000 11 22' } },
     });
   });
 
@@ -227,6 +229,7 @@ describe('регистрация участника: форма', () => {
     await user.click(submitButton(dialog));
     await waitFor(() => expect(posts(fetchMock)).toHaveLength(1));
     expect(posts(fetchMock)[0]!.body.fields).toEqual({
+      submissionKey: expect.any(String),
       fio: 'Анна Петрова',
       phone: '+7 911 000 11 22',
       church: 'МБВ онлайн',

@@ -13,7 +13,7 @@ const tidy = (s: string | null | undefined): string | null => {
 };
 const clip = (s: string): string => (s.length > TEXT_LIMIT ? `${s.slice(0, TEXT_LIMIT - 1)}…` : s);
 
-export function gistOf(r: Pick<DashboardRequest, 'type' | 'mdg_status' | 'leader_name' | 'church' | 'text' | 'schedule' | 'manual_schedule' | 'cancel_reason'>): string {
+export function gistOf(r: Pick<DashboardRequest, 'intake_intent' | 'type' | 'mdg_status' | 'leader_name' | 'church' | 'text' | 'schedule' | 'manual_schedule' | 'cancel_reason'>): string {
   const church = tidy(r.church);
   const tail = church ? ` Церковь: ${church}.` : '';
   switch (r.type) {
@@ -25,7 +25,9 @@ export function gistOf(r: Pick<DashboardRequest, 'type' | 'mdg_status' | 'leader
       return `Говорит, что уже ведёт Малую группу.${tail}`;
     case 'lead_group': {
       const when = tidy(r.manual_schedule) ?? tidy(r.schedule);
-      const what = r.mdg_status === 'home' ? 'Может предоставить свой дом для Малой группы.' : 'Хочет открыть Малую группу.';
+      const what = r.intake_intent === 'lead' ? 'Готов вести группу. Нужно найти место для встреч.'
+        : r.intake_intent === 'open' ? 'Готов предоставить дом и вести группу.'
+        : r.mdg_status === 'home' ? 'Может предоставить свой дом для Малой группы.' : 'Хочет открыть Малую группу.';
       return `${what}${when ? ` Удобно: ${clip(when)}.` : ''}${tail}`;
     }
     case 'question': {

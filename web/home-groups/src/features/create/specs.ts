@@ -246,7 +246,7 @@ export function coordinatorSpec(meta: FormMeta): FormSpec {
  * ответ вопросов не добавляют. Значения — коды сервера (`MDG_STATUSES`), не подписи.
  */
 const MDG_ASKS_LEADER: readonly string[] = ['member'];
-const MDG_ASKS_PLACE: readonly string[] = ['open', 'home', 'join'];
+const MDG_ASKS_PLACE: readonly string[] = ['open', 'home', 'join', 'facilitate'];
 
 /** Регистрация участника: для тех, кто заполнил анкету на бумаге и своего чата с ботом не имеет. */
 export function registrationSpec(meta: FormMeta): FormSpec {
@@ -265,9 +265,19 @@ export function registrationSpec(meta: FormMeta): FormSpec {
         label: t.mdgStatus,
         kind: 'select',
         wide: true,
-        options: meta.mdgStatuses.map((x) => ({ value: x.value, label: x.label })),
+        options: [
+          ...meta.mdgStatuses.map((x) => ({ value: x.value, label: x.label })),
+          { value: 'facilitate', label: 'готов вести встречи домашней группы' },
+        ],
         emptyLabel: r.mdgEmpty,
         hint: r.mdgHint,
+      },
+      {
+        name: 'knownGroup',
+        label: 'Домашняя группа, если уже выбрана',
+        kind: 'text',
+        wide: true,
+        showWhen: (v) => v['mdgStatus'] === 'join',
       },
       {
         name: 'leaderName',

@@ -70,6 +70,8 @@ describe('Мероприятия', () => {
     const first = await registrations.bot(old.id, user, { mdgStatus: 'join', address: 'Первый адрес' });
     const firstAgain = await registrations.bot(old.id, user, { mdgStatus: 'join', address: 'Первый адрес' });
     expect(firstAgain.number).toBe(first.number);
+    const results = await Promise.all([kits.set(first.number, user, 'стойка', true), kits.set(first.number, user, 'стойка', true)]);
+    expect(results.filter((result) => result?.changed)).toHaveLength(1);
     const second = await programs.create({ ...fields(), previousId: old.id, previousVersion: old.version, confirmArchive: true });
     const later = await registrations.bot(second.id, user, { mdgStatus: 'join', address: 'Второй адрес' });
     expect(later.number).not.toBe(first.number);
@@ -77,11 +79,10 @@ describe('Мероприятия', () => {
     expect(rows[0]).toMatchObject({ status: 'Аннулирована', replaced_by_request_id: later.request!.id });
     const snapshots = await db.query("SELECT answers->>'address' AS address FROM event_surveys ORDER BY submitted_at");
     expect(snapshots.rows.map((r) => r.address)).toEqual(['Первый адрес', 'Второй адрес']);
-    const results = await Promise.all([kits.set(first.number, user, 'стойка', true), kits.set(first.number, user, 'стойка', true)]);
-    expect(results.filter((result) => result?.changed)).toHaveLength(1);
     expect(await programs.get(old.id)).toMatchObject({ archived: true, kitsIssued: 1 });
     expect(await programs.get(second.id)).toMatchObject({ kitsIssued: 0 });
     await kits.set(first.number, user, 'стойка', false);
+    await expect(kits.set(first.number, user, 'стойка', true)).rejects.toMatchObject({ status: 409 });
     await expect(programs.remove(old.id, { version: old.version + 1, confirm: true })).rejects.toMatchObject({ status: 409 });
   });
 
@@ -331,8 +332,8 @@ describe('Мероприятия', () => {
     const programs = new EventPrograms(db);
     expect(await programs.openRegistration(new Date('2027-01-31T20:59:59Z'))).toBeNull();
     expect(await programs.openRegistration(new Date('2027-01-31T21:00:00Z'))).toMatchObject({ id: program.id, started: false });
-    expect(await programs.openRegistration(new Date('2027-03-05T20:59:59Z'))).toMatchObject({ id: program.id, started: true });
-    expect(await programs.openRegistration(new Date('2027-03-05T21:00:00Z'))).toBeNull();
+    expect(await programs.openRegistration(new Date('2027-04-09T20:59:59Z'))).toMatchObject({ id: program.id, started: true });
+    expect(await programs.openRegistration(new Date('2027-04-09T21:00:00Z'))).toBeNull();
     expect(addEventDays(program.startDate, 39)).toBe(program.endDate);
   });
 });

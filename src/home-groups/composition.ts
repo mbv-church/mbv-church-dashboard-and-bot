@@ -1,3 +1,4 @@
+import { EventRegistrations } from './events/registrations.js';
 import { join } from 'node:path';
 import { createHelp } from './help.js';
 import type { Pool } from 'pg';
@@ -203,7 +204,10 @@ export function composeService(db: Pool, engine: PlanEngineApi, opts: ComposeOpt
   const notify = opts.notify ?? (async () => undefined);
   // Район и метро группы по адресу при сохранении — тем же ключом и в тот же кэш координат, что фоновое заполнение.
   const locate = createLocator({ currentKey: () => geocoderConfig.currentKey(), store: geocodeCache, invalidate: () => views.invalidate() });
-  const creator = createRecordCreator({ requests: requestsRepo, groups: new GroupsRepo(db), persons: new MembersRepo(db), directions: new GroupDirectionsRepo(db), audit: new AuditRepo(db), notify, locate });
+  const creator = createRecordCreator({ requests: {
+    createFromDashboard: (input) => new EventRegistrations(db).dashboardRequest(input),
+    findById: (id) => requestsRepo.findById(id),
+  }, groups: new GroupsRepo(db), persons: new MembersRepo(db), directions: new GroupDirectionsRepo(db), audit: new AuditRepo(db), notify, locate });
   const registrar = createRegistrar({ db, users: new UsersRepo(db), requests: requestsRepo, audit: new AuditRepo(db), notify });
   const reconciler = createReconciler({ load, placement });
   const strange = createStrange({ repo: new StrangeRepo(db) });

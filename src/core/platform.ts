@@ -12,6 +12,8 @@ export interface UpdateCtx {
   /** Куда отвечать. В личке обычно совпадает с пользователем, но у MAX это отдельный chat_id диалога. */
   chatId: string;
   username?: string;
+  /** Метаданные входящего события MAX для меню в личном диалоге. */
+  maxEvent?: { privateChat: boolean; key: string };
 }
 
 export type IncomingUpdate =

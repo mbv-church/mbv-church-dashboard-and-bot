@@ -484,7 +484,7 @@ export class PlacementRepo {
       if (CLOSED.includes(req.status)) return fail('already_closed', 'Обращение уже обработали.');
       if (req.type !== (kind === 'member' ? 'already_member' : 'already_leader')) return fail('bad_request', 'Это обращение другого вида.');
       if (req.user_id === null) return fail('bad_request', 'У обращения нет регистрации человека: внесите его в справочник вручную.');
-      const registered = await c.query('SELECT 1 FROM users WHERE id = $1 AND registration_no IS NOT NULL', [req.user_id]);
+      const registered = await c.query('SELECT 1 FROM users WHERE id = $1 AND (registration_no IS NOT NULL OR intake_at IS NOT NULL)', [req.user_id]);
       if ((registered.rowCount ?? 0) === 0) return fail('bad_request', 'Человек не завершил регистрацию.');
       const g = await c.query<{ id: number; user_id: number | null; person_id: number | null; co_user_id: number | null; co_person_id: number | null }>(
         `SELECT id::int AS id, leader_user_id::int AS user_id, leader_person_id::int AS person_id,

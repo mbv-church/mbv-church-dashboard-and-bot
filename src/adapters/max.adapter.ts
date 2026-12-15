@@ -63,12 +63,19 @@ export class MaxAdapter implements Platform {
     this.wire();
   }
 
-  private ctxOf(userId: number | undefined, chatId: number | undefined, username?: string | null): UpdateCtx {
+  private ctxOf(
+    userId: number | undefined,
+    chatId: number | undefined,
+    username: string | null | undefined,
+    privateChat: boolean,
+    key: string,
+  ): UpdateCtx {
     return {
       platform: 'max',
       platformUserId: String(userId ?? chatId ?? ''),
       chatId: String(chatId ?? userId ?? ''),
       username: username ?? undefined,
+      ...(userId !== undefined && chatId !== undefined ? { maxEvent: { privateChat, key } } : {}),
     };
   }
 
@@ -82,7 +89,7 @@ export class MaxAdapter implements Platform {
       const payload = ctx.startPayload?.trim();
       await this.emit({
         kind: 'start',
-        ctx: this.ctxOf(ctx.user?.user_id, ctx.chatId, ctx.user?.username),
+        ctx: this.ctxOf(ctx.user?.user_id, ctx.chatId, ctx.user?.username, true, `start:${ctx.update.timestamp}`),
         ...(payload ? { payload } : {}),
       });
     });
@@ -92,7 +99,10 @@ export class MaxAdapter implements Platform {
       if (!message) return;
       const sender = message.sender;
       const chatId = message.recipient.chat_id ?? ctx.chatId;
-      const updateCtx = this.ctxOf(sender?.user_id, chatId ?? undefined, sender?.username);
+      const updateCtx = this.ctxOf(
+        sender?.user_id, chatId ?? undefined, sender?.username,
+        message.recipient.chat_type === 'dialog', `message:${message.body.mid}`,
+      );
 
       const contact = message.body.attachments?.find((a) => a.type === 'contact');
       if (contact) {
@@ -128,7 +138,10 @@ export class MaxAdapter implements Platform {
       const chatId = ctx.chatId ?? ctx.message?.recipient.chat_id;
       await this.emit({
         kind: 'callback',
-        ctx: this.ctxOf(callback.user?.user_id, chatId ?? undefined, callback.user?.username),
+        ctx: this.ctxOf(
+          callback.user?.user_id, chatId ?? undefined, callback.user?.username,
+          ctx.message?.recipient.chat_type === 'dialog', `callback:${callback.callback_id}`,
+        ),
         data: callback.payload ?? '',
         callbackId: callback.callback_id,
       });

@@ -1,3 +1,5 @@
+import { KitsIssuedModal } from './KitsIssuedModal';
+import { useMe } from '../../shared/api/queries';
 import { useCanChange } from '../../shared/access';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { KitMatch, KitPerson, KitsView } from '@contracts';
@@ -31,9 +33,27 @@ type Result =
  * не запишется молча, а повторная выдача видна сразу.
  */
 export function KitsScreen() {
-  const kits = useKits();
+  const [selected, setSelected] = useState<string>();
+  const kits = useKits(selected);
+  const campaign = kits.data?.campaignId;
+  const [showIssued, setShowIssued] = useState(false);
+  const me = useMe().data;
+  return <div className={styles.page}>
+    {kits.data?.campaigns && <label className={styles.searchLabel}>Кампания
+      <select className={styles.campaignSelect} value={campaign} onChange={(event) => { setSelected(event.target.value); setShowIssued(false); }}>
+        {kits.data.campaigns.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+      </select>
+    </label>}
+    <Summary query={kits} />
+    {campaign && me && me.role !== 'registration' && <Button onClick={() => setShowIssued(true)}>Все выданные наборы</Button>}
+    {showIssued && campaign && <KitsIssuedModal campaign={campaign} onClose={() => setShowIssued(false)} />}
+    {kits.data && <KitDesk key={campaign ?? 'desk'} kits={kits} campaign={campaign} />}
+  </div>;
+}
+
+function KitDesk({ kits, campaign }: { kits: ReturnType<typeof useKits>; campaign?: string }) {
   const find = useFindKit();
-  const search = useSearchKits();
+  const search = useSearchKits(campaign);
   const issue = useKitAction('issue');
   const undo = useKitAction('undo');
   const [result, setResult] = useState<Result | null>(null);
@@ -82,9 +102,7 @@ export function KitsScreen() {
   };
 
   return (
-    <div className={styles.page}>
-      <Summary query={kits} />
-
+    <>
       <section className={styles.panel} aria-labelledby="kits-find">
         <h2 id="kits-find" className={styles.title}>{t.findTitle}</h2>
         <p className={styles.hint}>{t.findHint}</p>
@@ -118,6 +136,7 @@ export function KitsScreen() {
         {result?.kind === 'person' && (
           <PersonCard
             result={result}
+            otherCampaign={Boolean(campaign && result.person.campaignId && campaign !== result.person.campaignId)}
             busy={issue.isPending || undo.isPending}
             onIssue={() => act('issue', result.person)}
             onUndo={() => act('undo', result.person)}
@@ -127,7 +146,7 @@ export function KitsScreen() {
       </div>
 
       <Recent query={kits} onOpen={(p) => open(p.registrationNo)} />
-    </div>
+    </>
   );
 }
 
@@ -185,9 +204,10 @@ function Matches({ items, more, onOpen }: { items: KitMatch[]; more: boolean; on
   );
 }
 
-function PersonCard({ result, busy, onIssue, onUndo, onNext }: {
+function PersonCard({ result, busy, otherCampaign, onIssue, onUndo, onNext }: {
   result: Extract<Result, { kind: 'person' }>;
   busy: boolean;
+  otherCampaign: boolean;
   onIssue: () => void;
   onUndo: () => void;
   onNext: () => void;
@@ -210,14 +230,16 @@ function PersonCard({ result, busy, onIssue, onUndo, onNext }: {
         {issued ? t.issuedAt(formatDateTime(person.issuedAt), person.issuedBy) : t.notIssued}
       </p>
       {issued && done !== 'issued' && <p className={styles.warnText}>{t.alreadyIssued}</p>}
+      {otherCampaign && <p className={styles.warnText}>Номер относится к другой кампании. Выберите её для работы с этой карточкой.</p>}
+      {!otherCampaign && !issued && person.issuanceOpen === false && <p className={styles.hint}>Выдача наборов закрыта.</p>}
       <div className={styles.cardButtons}>
-        {canChange && !issued && (
+        {canChange && !issued && !otherCampaign && person.issuanceOpen !== false && (
           <Button variant="ok" size="big" disabled={busy} onClick={onIssue}>
             {busy ? t.issuing : t.issue}
           </Button>
         )}
         <Button variant={issued ? 'primary' : 'default'} size="big" onClick={onNext}>{t.next}</Button>
-        {canChange && issued && (
+        {canChange && issued && !otherCampaign && (
           <Button variant="ghost" disabled={busy} onClick={onUndo}>
             {busy ? t.undoing : t.undo}
           </Button>

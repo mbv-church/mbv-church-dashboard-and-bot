@@ -70,6 +70,7 @@ const WITH_USER = `
 
 /** Заявка в том виде, в каком её ждёт дашборд: имена полей как в листе ЗАЯВКИ. */
 export interface DashboardRequest {
+  intake_intent?: 'join' | 'home' | 'lead' | 'open' | null;
   id: number;
   /** Человек заявки — регистрация (участник в боте или склеенный с ним по телефону, миграция 057)… */
   user_id: number | null;
@@ -170,10 +171,14 @@ export class RequestsRepo {
    * ответ анкеты. Ручная регистрация из дашборда — тот же человек, тот же тип
    * заявки, но пришла она не из чата, поэтому передаёт 'ui' явно.
    */
-  async create(userId: number, type: RequestType, text?: string, origin: 'таблица' | 'бот' | 'ui' = 'бот', event?: { program: string; registration: string }): Promise<RequestWithUser> {
+  async create(
+    userId: number | null, type: RequestType, text?: string, origin: 'таблица' | 'бот' | 'ui' = 'бот',
+    event?: { program: string; registration: string }, intent?: 'join' | 'home' | 'lead' | 'open', personId: number | null = null,
+  ): Promise<RequestWithUser> {
     const { rows } = await this.db.query<{ id: number }>(
-      'INSERT INTO requests (user_id, type, text, origin, event_program_id, event_registration_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
-      [userId, type, text ?? null, origin, event?.program ?? null, event?.registration ?? null],
+      `INSERT INTO requests (user_id, type, text, origin, event_program_id, event_registration_id, intake_intent, person_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+      [userId, type, text ?? null, origin, event?.program ?? null, event?.registration ?? null, intent ?? null, personId],
     );
     await this.afterCreate(rows[0]!.id, type);
     const created = await this.findById(rows[0]!.id);
@@ -346,7 +351,7 @@ export class RequestsRepo {
       // Данные человека — из его записи (миграция 057): регистрации или карточки. Поля самой заявки — снимок «как
       // пришла» (raw_*): по нему координатор сверяет, как система поняла заявку, но текущие данные из него не берутся.
       `SELECT r.id, r.user_id, r.person_id::int AS person_id, r.group_id,
-              ep.deleted_at IS NOT NULL AS event_program_deleted, r.replaced_by_request_id,
+              ep.deleted_at IS NOT NULL AS event_program_deleted, r.replaced_by_request_id, r.intake_intent,
               ${PERSON('full_name', 'full_name', 'r.fio')} AS fio,
               r.responsible, r.status,
               coalesce(r.requested_at, r.created_at::date) AS date,
@@ -359,7 +364,8 @@ export class RequestsRepo {
               r.source, r.ministry, r.note, r.extra, r.recommended, r.recommended_at,
               r.final_group, r.cancel_reason, r.attendance, r.type, r.text, r.origin,
               -- Ответы из анкеты бота: у заявок из таблицы церкви участника нет, будет null.
-              u.church, u.mdg_status, u.leader_name,
+              u.church, CASE WHEN r.intake_intent = 'lead' THEN NULL
+                ELSE coalesce(r.intake_intent, s.answers->>'mdgStatus', u.mdg_status) END AS mdg_status, u.leader_name,
               ${PERSON('schedule_raw', 'schedule', 'r.manual_schedule')} AS schedule,
               ${PERSON('address_raw', 'address', 'r.manual_street')} AS address, r.callback,
               -- Правки координатора больше не отдельный слой: улица и время — данные человека (миграция 057).
