@@ -176,8 +176,8 @@ export class RequestsRepo {
     event?: { program: string; registration: string }, intent?: 'join' | 'home' | 'lead' | 'open', personId: number | null = null,
   ): Promise<RequestWithUser> {
     const { rows } = await this.db.query<{ id: number }>(
-      `INSERT INTO requests (user_id, type, text, origin, event_program_id, event_registration_id, intake_intent, person_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+      `INSERT INTO requests (user_id, type, text, origin, event_program_id, event_registration_id, intake_intent, person_id, fio)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, (SELECT full_name FROM persons WHERE id = $8)) RETURNING id`,
       [userId, type, text ?? null, origin, event?.program ?? null, event?.registration ?? null, intent ?? null, personId],
     );
     await this.afterCreate(rows[0]!.id, type);

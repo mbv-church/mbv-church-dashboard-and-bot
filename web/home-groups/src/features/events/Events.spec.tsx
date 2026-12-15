@@ -49,7 +49,7 @@ describe('Мероприятия: согласованный рабочий эк
     await user.click(await screen.findByRole('button', { name: /Новая кампания/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Новая кампания' });
     expect(within(dialog).getByLabelText('Открытие записи')).toBeInTheDocument();
-    expect(within(dialog).getByLabelText('Закрытие записи')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Последний день программы, записи и выдачи наборов')).toHaveAttribute('readonly');
   });
   test('после новой кампании настройки не требуют архивировать текущую', async () => {
     start(); const user = userEvent.setup();

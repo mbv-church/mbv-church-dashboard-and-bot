@@ -8,4 +8,3 @@ CREATE TABLE max_menu_updates (
   event_key text NOT NULL,
   PRIMARY KEY (user_id, event_key)
 );
-

@@ -9,7 +9,8 @@ import { createDeps } from '../src/deps.js';
 import { EventPrograms } from '../src/home-groups/events/programs.js';
 import { addEventDays, moscowDate } from '../src/home-groups/events/contracts.js';
 import { FakePlatform } from './helpers/fakePlatform.js';
-import { setupTestDb, truncateAll } from './helpers/testDb.js';
+import { campaignGroupMembership } from '../src/home-groups/events/membership.js';
+import { seedUser, setupTestDb, truncateAll } from './helpers/testDb.js';
 
 let db: Pool;
 let max: FakePlatform;
@@ -141,4 +142,21 @@ test('приглашение существующего ведущего даё�
   expect((await db.query('SELECT 1 FROM requests')).rowCount).toBe(0);
   expect((await db.query('SELECT 1 FROM event_registrations')).rowCount).toBe(1);
   expect(telegram.sent).toHaveLength(0);
+});
+
+test('две роли ведущего и посещение третьей группы учитываются вместе', async () => {
+  const user = await seedUser(db, { id: '123', platform: 'max' });
+  const alias = await seedUser(db, { id: '456', platform: 'telegram' });
+  await db.query("INSERT INTO event_user_aliases(alias_user_id,canonical_user_id,linked_by) VALUES ($1,$2,'test')", [alias, user]);
+  const groups = await db.query(
+    `INSERT INTO groups(leader,district,direction_id,status,source,leader_user_id,co_leader_user_id)
+     SELECT 'Ведущий','Приморский',group_direction_id('очно'),'Функционирует','ui',
+            CASE WHEN n=1 THEN $1::bigint END, CASE WHEN n=2 THEN $2::bigint END
+     FROM generate_series(1,3) n RETURNING id`, [user, alias],
+  );
+  const ids = groups.rows.map(row => Number(row.id));
+  await db.query('INSERT INTO group_members(group_id,user_id) VALUES ($1,$2)', [ids[2], user]);
+  expect(await campaignGroupMembership(db, alias)).toEqual([
+    { id: ids[0], role: 'leader' }, { id: ids[1], role: 'leader' }, { id: ids[2], role: 'member' },
+  ]);
 });
