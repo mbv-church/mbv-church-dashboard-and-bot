@@ -6,6 +6,8 @@ services:
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-church}:${POSTGRES_PASSWORD:-church}@db:5432/${POSTGRES_DB:-church40}
       TZ: ${TIMEZONE:-Europe/Moscow}
+      MAX_REGISTRATION_MENU: ${MAX_REGISTRATION_MENU:-off}
+      MAX_REGISTRATION_MENU_SUBMISSIONS: "${MAX_REGISTRATION_MENU_SUBMISSIONS:-false}"
       EVENT_FILES_DIR: /app/event-files
     volumes:
       - eventfiles:/app/event-files:ro
