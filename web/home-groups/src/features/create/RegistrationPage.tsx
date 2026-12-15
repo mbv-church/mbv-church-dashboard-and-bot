@@ -6,6 +6,7 @@ import { useMe } from '../../shared/api/queries';
 import { ru } from '../../shared/i18n/ru';
 import { Button } from '../../shared/ui';
 import { KitsScreen } from '../kits/KitsScreen';
+import maxMenuQr from './max-menu.png';
 import styles from './Create.module.css';
 import { FormMetaContent } from './FormMetaGate';
 import { RecordForm } from './RecordForm';
@@ -86,6 +87,15 @@ export function RegistrationPage() {
                   </button>
                 ))}
               </div>
+            )}
+            {what === 'person' && (
+              <details className={styles.maxEntry}>
+                <summary>{t.maxQr}</summary>
+                <a href="https://max.ru/id7802061138_bot?start=menu" target="_blank" rel="noopener noreferrer">
+                  <img src={maxMenuQr} alt="" />
+                  {t.maxOpen}
+                </a>
+              </details>
             )}
             <div className={styles.standaloneCard}>
               <FormMetaContent>

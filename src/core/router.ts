@@ -80,6 +80,9 @@ export class Router {
   async handle(incoming: IncomingUpdate): Promise<void> {
     const platform = this.deps.platforms.get(incoming.ctx.platform);
     if (!platform) return;
+    // Публичная подсказка /menu может появиться в групповых чатах. Не меняем адрес личного диалога.
+    if (incoming.ctx.platform === 'max' && incoming.ctx.maxEvent?.privateChat === false &&
+        (isStart(incoming) || incoming.kind === 'start' || incoming.kind === 'callback' && incoming.data.startsWith('max-menu:'))) return;
 
     // На уровне debug видно, какая именно кнопка нажата: нужно при разборе жалоб «нажал не то».
     this.deps.logger.debug(
@@ -172,8 +175,8 @@ export class Router {
 
     if (await this.maxMenu.continue(menuContext)) return;
     const session = await this.deps.sessions.get(user.id);
-    // Свободный текст открывает меню только вне анкеты и служебного диалога.
-    if ((session.state === 'idle' || session.state === 'menu') && await this.maxMenu.openFromText(menuContext)) return;
+    // Новые анкеты и служебные диалоги уже обработаны. Не продолжаем старую регистрацию из предыдущей кампании.
+    if (!session.draft.followUp && session.state !== 'await_question' && await this.maxMenu.openFromText(menuContext)) return;
     const managed = await managedCampaigns(this.deps.db);
     const open = managed ? await new EventPrograms(this.deps.db).openRegistration() : null;
     const profileId = managed ? await canonicalEventUser(this.deps.db, user.id) : user.id;

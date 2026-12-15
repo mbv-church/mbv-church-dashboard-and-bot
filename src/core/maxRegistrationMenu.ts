@@ -12,7 +12,8 @@ import { EventRegistrations, savedDraft } from '../home-groups/events/registrati
 import { askConsent, askFio, handleUpdate, type Draft, type FsmResult, type FsmState, type OutAction } from './fsm.js';
 import type { Button, IncomingUpdate, Platform, UpdateCtx } from './platform.js';
 import { extraQuestionsEnabled } from './rollout.js';
-import { CB, MDG_LABEL, POLICY_TERMS_URL, POLICY_URL, T } from './texts.js';
+import { ageRange } from './matching.js';
+import { AGE_GROUPS, ageKeyboard, CB, MDG_LABEL, POLICY_TERMS_URL, POLICY_URL, T } from './texts.js';
 
 const PREFIX = 'max-menu:';
 const INVITE = 'campaign_';
@@ -21,6 +22,21 @@ const LEAD = 'want-lead';
 const STEPS = ['Знакомство', 'Общение', 'Служение', 'Благовестие'];
 const BACK = [button('Главное меню', 'home')];
 const CLOSED = 'Запись на эту кампанию закрыта.';
+const ASK_STREET = 'На какой улице вы живёте? Укажите тип и название, например «ул. Рылеева» или «Невский проспект». Номер дома по желанию, квартира не нужна.';
+
+// Текстовая проверка полноты адреса. Название без типа допустимо вместе с домом.
+export function hasStreet(raw?: string): boolean {
+  const s = raw?.trim().toLowerCase().replace(/ё/g, 'е') ?? '';
+  if (!s || s.length > 200 || /[\r\n]/.test(s)) return false;
+  const street = /(?:^|[\s,])(?:ул(?:ица)?|просп(?:ект)?|пр-т|пр-кт|пр|пер(?:еулок)?|бульвар|б-р|шоссе|ш|наб(?:ережная)?|проезд|пр-д|пл(?:ощадь)?|аллея|линия|дорога|тракт|тупик|спуск|вал)(?=\.|[\s,]|$)\.?/iu;
+  const named = street.test(s);
+  const rest = s.replace(street, ' ').trim();
+  if (!/[а-яa-z]{2}/iu.test(rest) || /^(?:дом|д|нет|не знаю|не указано|центр)(?:[.,\s\d]*$)/iu.test(rest)) return false;
+  if (named) return true;
+  if (/(?:^|[\s,])(?:р-н|район|метро|м|ориентир|станция|ст|тц|жк|мкр|дом|город|г|спб|парк|площадка|центр)(?:[.\s,]|$)/iu.test(s.replace(/,?\s+дом\s+\d.*$/, ''))) return false;
+  return /[а-яa-z][\s,]+(?:д(?:ом)?\.?\s*)?\d+/iu.test(s);
+}
+
 const ASK_GROUP = 'Укажите номер группы или имя её ведущего. Координатор уточнит группу по вашему ответу.';
 type Campaign = Awaited<ReturnType<EventPrograms['openRegistration']>>;
 type Mode = 'match' | 'known' | 'campaign' | 'lookup';
@@ -306,8 +322,13 @@ export class MaxRegistrationMenu {
     if (mode !== 'campaign') {
       const profileId = await canonicalEventUser(this.deps.db, context.user.id);
       const profile = await this.deps.users.findById(profileId) ?? context.user;
-      const { consent, fio, phone, address, location } = savedDraft(profile, {});
-      const draft: Draft = mode === 'lookup' ? { consent } : { consent, fio, phone, address, location };
+      const { fio, phone, address, age } = savedDraft(profile, {});
+      const consent = Boolean(context.user.consent_at || profile.consent_at);
+      const draft: Draft = mode === 'lookup' ? { consent } : {
+        consent, fio, phone: consent ? phone : undefined,
+        address: hasStreet(address) ? address : undefined,
+        age: mode === 'match' && ageRange(age) ? age : undefined,
+      };
       const form: MaxForm = {
         key: randomUUID(), step: randomUUID(), mode, state: 'idle', draft, expected: open?.id ?? null,
         active: true, prompt: [], preview: !this.submissions,
@@ -322,8 +343,8 @@ export class MaxRegistrationMenu {
 
     const profileId = await canonicalEventUser(this.deps.db, context.user.id);
     const profile = await this.deps.users.findById(profileId) ?? context.user;
-    const { consent, fio, phone, church } = savedDraft(profile, {});
-    const base: Draft = { consent, fio, phone, church };
+    const { fio, phone, church } = savedDraft(profile, {});
+    const base: Draft = { consent: Boolean(context.user.consent_at || profile.consent_at), fio, phone, church };
     const form: MaxForm = {
       key: randomUUID(), step: randomUUID(), mode, state: 'idle', draft: base, expected: open?.id ?? null, active: true, prompt: [],
     };
@@ -359,7 +380,8 @@ export class MaxRegistrationMenu {
     }
     if (input?.kind === 'callback' && input.data === CB.consentYes && form.state === 'await_consent') {
       draft.consent = true;
-      if (!form.preview && form.mode !== 'lookup') await this.deps.users.saveConsent(context.user.id);
+      await this.deps.users.saveConsent(context.user.id);
+      delete draft.phone;
     }
     if (!draft.consent) return ask('await_consent', askConsent().actions[0]!);
     if (!draft.phone) {
@@ -379,11 +401,15 @@ export class MaxRegistrationMenu {
       if (!result.draft.fio || text.length > 180) return ask('await_fio', message(T.fioInvalid));
       draft.fio = result.draft.fio;
     }
-    if (!draft.address && !draft.location && !(form.mode === 'known' && context.user.full_name && context.user.phone)) {
-      if (form.state !== 'await_address' || text.length < 3 || text.length > 200) {
-        return ask('await_address', message('Напишите адрес для подбора группы — улицу и дом без номера квартиры. Можно указать район или метро.'));
-      }
+    if (!hasStreet(draft.address) && !(form.mode === 'known' && context.user.full_name && context.user.phone)) {
+      if (form.state !== 'await_address' || !hasStreet(text)) return ask('await_address', message(ASK_STREET));
       draft.address = text;
+    }
+    if (form.mode === 'match' && !ageRange(draft.age)) {
+      const choice = form.state === 'await_age' && input?.kind === 'callback' && /^age:\d+$/.test(input.data)
+        ? AGE_GROUPS[Number(input.data.slice(CB.agePrefix.length))] : undefined;
+      if (!choice) return ask('await_age', { ...message(T.askAge), buttons: ageKeyboard() });
+      draft.age = choice;
     }
     if (form.mode === 'known' && !form.groupName) {
       if (form.state !== 'idle' || !input || !text || text.length > 180) return ask('idle', message(ASK_GROUP));
@@ -405,7 +431,7 @@ export class MaxRegistrationMenu {
     await ask('summary', {
       kind: 'message',
       text: [form.mode === 'known' ? 'Запись в группу через координатора' : 'Подбор домашней группы',
-        draft.fio, draft.phone, draft.address ?? draft.location].filter(Boolean).join('\n'),
+        draft.fio, draft.phone, draft.address, draft.age && 'Возраст · ' + draft.age].filter(Boolean).join('\n'),
       buttons: [[callback('Подтвердить', CB.confirm)], [callback('Исправить', CB.redo)]],
     });
   }
@@ -423,7 +449,11 @@ export class MaxRegistrationMenu {
     if (!maxMenuAllowed(this.audience, update.ctx) ||
         !(update.kind === 'contact' || update.kind === 'text' && !update.text.trimStart().startsWith('/'))) return false;
     const form = await this.form(user.id);
-    if (!form?.active || Boolean(form.preview) !== !this.submissions) return false;
+    if (!form?.active) return false;
+    if (Boolean(form.preview) !== !this.submissions) {
+      if (await this.claim(context)) await this.showMain(context);
+      return true;
+    }
     if (!await this.claim(context)) return true;
     if (form.mode !== 'campaign') await this.shortStep(context, form, update);
     else await this.apply(context, form, await this.updateForm(context, form, update));
@@ -454,10 +484,23 @@ export class MaxRegistrationMenu {
   }
 
   private async updateForm(context: MenuContext, form: MaxForm, update: IncomingUpdate): Promise<FsmResult> {
+    if (form.state === 'await_phone' && update.kind === 'contact' && !update.verifiedMaxPhone) {
+      return { state: form.state, draft: form.draft, effects: [], actions: [{ kind: 'request_contact', text: T.notOwnContact }] };
+    }
     const extraQuestions = extraQuestionsEnabled(
       await this.deps.extraQuestionsNow(), update.ctx.platform, update.ctx.platformUserId,
     );
-    return handleUpdate({ state: form.state, draft: form.draft, update, registered: false, extraQuestions });
+    if (form.state === 'await_location' && update.kind === 'text') {
+      if (!hasStreet(update.text)) return { state: form.state, draft: form.draft, effects: [], actions: [{ kind: 'message', text: ASK_STREET }] };
+      return { state: 'await_age', draft: { ...form.draft, address: update.text.trim() }, effects: [],
+        actions: [{ kind: 'message', text: T.askAge, buttons: ageKeyboard() }] };
+    }
+    const result = handleUpdate({ state: form.state, draft: form.draft, update, registered: false,
+      extraQuestions: extraQuestions && !form.draft.address });
+    if (result.state === 'await_location') {
+      result.actions = result.actions.map(a => a.text === T.askLocationJoin || a.text === T.askLocationOpen ? { ...a, text: ASK_STREET } : a);
+    }
+    return result;
   }
 
   private async apply(context: MenuContext, form: MaxForm, result: FsmResult): Promise<void> {
@@ -488,8 +531,9 @@ export class MaxRegistrationMenu {
         text = [
           form.mode === 'lookup' ? 'Для поиска ваших групп нужен номер телефона из MAX.'
             : form.mode === 'campaign' ? 'Для регистрации нужны ФИО, телефон и несколько ответов о домашней группе.'
-              : 'Для записи нужны ФИО, телефон и адрес без квартиры.',
-          'Продолжая, вы даёте согласие на обработку персональных данных.',
+              : form.mode === 'match' ? 'Для подбора группы нужны ФИО, телефон, улица и возрастная категория.'
+                : 'Для записи нужны ФИО, телефон и сведения о группе.',
+          'Согласны на обработку персональных данных? После согласия поделитесь своим номером через кнопку MAX.',
           POLICY_TERMS_URL, POLICY_URL,
         ].join('\n');
       }
