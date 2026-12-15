@@ -162,7 +162,7 @@ export class Router {
     }
 
     if (update.kind === 'text' && update.text.trimStart().startsWith('/')) {
-      if (await this.handleCommand(update.text.trim(), update.ctx, user.id)) return;
+      if (await this.handleCommand(update.text.trim(), update.ctx, user.id, () => this.maxMenu.openFromText(menuContext))) return;
     }
 
     // Служитель отвечает на вопрос мини-диалога: этот текст не должен попасть в анкету.
@@ -172,6 +172,8 @@ export class Router {
 
     if (await this.maxMenu.continue(menuContext)) return;
     const session = await this.deps.sessions.get(user.id);
+    // Свободный текст открывает меню только вне анкеты и служебного диалога.
+    if ((session.state === 'idle' || session.state === 'menu') && await this.maxMenu.openFromText(menuContext)) return;
     const managed = await managedCampaigns(this.deps.db);
     const open = managed ? await new EventPrograms(this.deps.db).openRegistration() : null;
     const profileId = managed ? await canonicalEventUser(this.deps.db, user.id) : user.id;
@@ -449,7 +451,7 @@ export class Router {
   }
 
   /** Возвращает true, если команда обработана и запускать диалог не нужно. */
-  private async handleCommand(text: string, ctx: UpdateCtx, userId: number): Promise<boolean> {
+  private async handleCommand(text: string, ctx: UpdateCtx, userId: number, openMenu: () => Promise<boolean>): Promise<boolean> {
     const [head = ''] = text.split(/\s+/);
     // В группах Telegram команды приходят как «/export@ChurchBot».
     const cmd = head.replace(/@.*$/, '').toLowerCase();
@@ -475,6 +477,7 @@ export class Router {
       return true;
     }
 
+    if (await openMenu()) return true;
     // Неизвестная команда: подсказываем меню, но не считаем её ответом на вопрос анкеты.
     await this.deps.platforms
       .get(ctx.platform)

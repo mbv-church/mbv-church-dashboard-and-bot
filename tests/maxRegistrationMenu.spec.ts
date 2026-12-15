@@ -78,6 +78,32 @@ test('запуск молчит, повтор события после пере
   }
 });
 
+test('вход без команды по ссылке, приветствию и при опечатке не создаёт заявок', async () => {
+  const router = makeRouter();
+  const link = { kind: 'start' as const, payload: 'menu', ctx: context() };
+  await router.handle(link);
+  await router.handle(link);
+  expect(max.sent).toHaveLength(1);
+  for (const text of ['Здравствуйте!', 'меню', '/mneu']) {
+    const msg = { kind: 'text' as const, text, ctx: context() };
+    await router.handle(msg);
+    await router.handle(msg);
+    expect(formData('groups')).toBe('max-menu:groups');
+  }
+  expect(max.sent).toHaveLength(4);
+  await tap(router, 'max-menu:groups');
+  await tap(router, 'max-menu:known');
+  expect(max.sent.at(-1)?.buttons?.flat().map(b => b.text)).toEqual(['Назад', 'Главное меню']);
+  await tap(router, formData('home'));
+  expect(formData('groups')).toBe('max-menu:groups');
+  await router.handle({ kind: 'text', text: '/whoami', ctx: context() });
+  expect(max.sent.at(-1)?.text).toContain('Ваш id');
+  await router.handle({ kind: 'text', text: 'меню', ctx: context('102') });
+  expect(max.sent.at(-1)?.buttons?.flat().some(b => b.kind === 'callback' && b.data.startsWith('max-menu:'))).toBeFalsy();
+  expect((await db.query('SELECT 1 FROM requests')).rowCount).toBe(0);
+  expect(telegram.sent).toHaveLength(0);
+});
+
 test('права перепроверяются на старой кнопке после отключения сотрудника', async () => {
   const router = makeRouter();
   await router.handle({ kind: 'start', ctx: context() });
