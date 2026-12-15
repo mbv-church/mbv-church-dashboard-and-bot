@@ -276,7 +276,7 @@ function originalFields(r: DashboardRequest): OriginalField[] {
     ['Улица и дом', nonBlank(raw.address)],
     ['Вопрос или сообщение', nonBlank(r.text)],
   ];
-  return rows.filter((row): row is [string, string] => row[1] !== null).map(([label, value]) => ({ label, value }));
+  return rows.filter((row): row is [string, string] => row[1] !== null).map(([label, value]) => ({ label, value })).concat(r.survey_fields ?? []);
 }
 
 function tableFieldsOf(r: DashboardRequest): RequestTableFields {

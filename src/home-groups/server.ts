@@ -1,3 +1,5 @@
+import { surveyPage, surveyScript } from './groupSurveyPage.js';
+import type { groupSurvey } from './groupSurvey.js';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
@@ -85,6 +87,7 @@ import { eventRights } from './events/contracts.js';
 import { EventError } from './events/programs.js';
 
 export interface HomeGroupsDeps {
+  survey?: ReturnType<typeof groupSurvey>;
   events?: EventsApi;
   isLinkedCatalyst?: (login: string) => Promise<boolean>;
   /** Вход: общие логины или личные поверх них (`PersonalAuth`); сервер не знает, какой режим включён. */
@@ -1303,6 +1306,29 @@ export function createHomeGroupsServer(deps: HomeGroupsDeps) {
       const sid = SessionService.readCookie(req.headers.cookie, COOKIE);
       isApi = path === '/api' || path.startsWith('/api/');
 
+      if (path.startsWith('/group-form/') && deps.survey) {
+        res.setHeader('Referrer-Policy', 'no-referrer');
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        if (method === 'GET' && path === '/group-form/app.js') {
+          sendText(res, 200, surveyScript, { 'content-type': 'application/javascript; charset=utf-8' });
+          return;
+        }
+        const intent = path === '/group-form/join' ? 'join' : path === '/group-form/open' ? 'open' : null;
+        if (!intent) { sendText(res, 404, ''); return; }
+        if (method === 'GET') { sendHtml(res, 200, surveyPage(intent === 'open')); return; }
+        if (method !== 'POST' || req.headers['content-type']?.split(';')[0] !== 'application/json') {
+          sendText(res, 400, ''); return;
+        }
+        let body;
+        try { body = JSON.parse(await readBody(req, 16384)); }
+        catch { sendText(res, 400, ''); return; }
+        if (typeof body?.key !== 'string') { sendText(res, 400, ''); return; }
+        const check = body.data === null;
+        const status = await deps.survey(body.key, intent, body.data, check);
+        if (status === 200 && !check) deps.invalidateViews?.();
+        sendJson(res, status, { ok: status === 200 });
+        return;
+      }
       if (path === '/health') {
         if (method !== 'GET' && method !== 'HEAD') { sendText(res, 404, 'Не найдено.'); return; }
         res.writeHead(200, { 'content-type': 'text/plain' });

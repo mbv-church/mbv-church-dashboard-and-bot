@@ -55,6 +55,7 @@ export interface RouterOptions {
   backgroundNotify?: boolean;
   maxMenuAudience?: string;
   maxMenuSubmissions?: boolean;
+  surveyOrigin?: string;
 }
 
 export class Router {
@@ -68,7 +69,7 @@ export class Router {
     this.notifier = new AdminNotifier(deps);
     this.maxMenu = new MaxRegistrationMenu(
       deps, options.maxMenuAudience ?? 'off', options.maxMenuSubmissions === true,
-      (request) => this.notifier.notifyRequest(request),
+      (request) => this.notifier.notifyRequest(request), options.surveyOrigin,
     );
   }
 
