@@ -4,6 +4,7 @@ import type { UserRow } from '../db/repos/users.repo.js';
 import type { Deps } from '../deps.js';
 import { UUID } from '../home-groups/events/contracts.js';
 import { canonicalEventUser } from '../home-groups/events/identity.js';
+import { createSurveyLink } from '../home-groups/groupSurvey.js';
 import { myGroups, groupCards } from '../home-groups/events/myGroups.js';
 import { normalizePhone } from './phone.js';
 import { campaignGroupMembership } from '../home-groups/events/membership.js';
@@ -37,9 +38,9 @@ export function hasStreet(raw?: string): boolean {
   return /[а-яa-z][\s,]+(?:д(?:ом)?\.?\s*)?\d+/iu.test(s);
 }
 
-const ASK_GROUP = 'Укажите номер группы или имя её ведущего. Координатор уточнит группу по вашему ответу.';
+const OPEN_STREET = 'На какой улице будут проходить встречи? Например, «ул. Рылеева». Дом по желанию, квартира не нужна.';
 type Campaign = Awaited<ReturnType<EventPrograms['openRegistration']>>;
-type Mode = 'match' | 'known' | 'campaign' | 'lookup';
+type Mode = 'match' | 'open' | 'campaign' | 'lookup';
 
 interface MaxForm {
   key: string;
@@ -50,7 +51,6 @@ interface MaxForm {
   expected: string | null;
   active: boolean;
   prompt: OutAction[];
-  groupName?: string;
   leadOnly?: boolean;
   preview?: boolean;
 }
@@ -83,6 +83,7 @@ export class MaxRegistrationMenu {
     private readonly audience: string,
     private readonly submissions: boolean,
     private readonly notify: (request: RequestWithUser) => Promise<void>,
+    private readonly surveyOrigin?: string,
   ) {
     this.programs = new EventPrograms(deps.db);
   }
@@ -99,7 +100,9 @@ export class MaxRegistrationMenu {
 
   private async form(id: number): Promise<MaxForm | undefined> {
     const { rows } = await this.deps.db.query<{ data: MaxForm }>('SELECT data FROM max_menu_sessions WHERE user_id = $1', [id]);
-    return rows[0]?.data;
+    const data = rows[0]?.data;
+    // Старый черновик записи в конкретную группу нельзя превращать в заявку на открытие.
+    return data && ['match', 'open', 'lookup', 'campaign'].includes(data.mode) ? data : undefined;
   }
 
   private async save(id: number, form: MaxForm): Promise<void> {
@@ -133,7 +136,7 @@ export class MaxRegistrationMenu {
     return rowCount === 1;
   }
 
-  private async showMain(context: MenuContext, text = 'Выберите раздел.'): Promise<void> {
+  private async showMain(context: MenuContext, text = 'Выберите раздел.', survey?: string): Promise<void> {
     const { user } = context;
     const profile = await canonicalEventUser(this.deps.db, user.id);
     const [open, preview, form] = await Promise.all([
@@ -144,6 +147,7 @@ export class MaxRegistrationMenu {
     if (form?.preview || form?.mode === 'lookup') await this.deps.db.query('DELETE FROM max_menu_sessions WHERE user_id=$1', [user.id]);
     else if (form?.active) await this.save(user.id, { ...form, active: false });
     const rows: Button[][] = [[button('Домашние группы', 'groups')]];
+    if (survey) rows.unshift([{ kind: 'url', text: 'Заполнить анкету', url: survey }]);
     if (open) rows.push([button('Кампания · ' + open.title, 'campaign:' + open.id)]);
     if (open && await this.registration(profile, open.id)) rows.push([button('Моя регистрация', 'status')]);
     if (preview) rows.push([button('Водное крещение', 'baptism'), button('Шаги', 'steps')]);
@@ -231,14 +235,15 @@ export class MaxRegistrationMenu {
       case 'home':
         await this.showMain(context);
         return;
+      case 'known':
       case 'groups': {
         const groups = await myGroups(this.deps.db, context.user.id);
         const rows = [
           [button('Подобрать группу', 'match')],
-          [button('Записаться в группу', 'known')],
+          [button('Открыть малую группу', 'open')],
           BACK,
         ];
-        if (groups.length) rows.unshift([button(groups.length === 1 ? 'Моя группа' : 'Мои группы', 'mine')]);
+        if (groups.length) rows.splice(2, 0, [button(groups.length === 1 ? 'Моя группа' : 'Мои группы', 'mine')]);
         else rows.splice(2, 0, [button('Найти мои группы по телефону', 'lookup')]);
         await this.reply(context, 'Домашние группы', rows);
         return;
@@ -248,7 +253,7 @@ export class MaxRegistrationMenu {
         return;
       case 'lookup':
       case 'match':
-      case 'known':
+      case 'open':
         await this.begin(context, command, await this.programs.openRegistration());
         return;
       case 'status': {
@@ -327,7 +332,7 @@ export class MaxRegistrationMenu {
       const draft: Draft = mode === 'lookup' ? { consent } : {
         consent, fio, phone: consent ? phone : undefined,
         address: hasStreet(address) ? address : undefined,
-        age: mode === 'match' && ageRange(age) ? age : undefined,
+        age: ageRange(age) ? age : undefined,
       };
       const form: MaxForm = {
         key: randomUUID(), step: randomUUID(), mode, state: 'idle', draft, expected: open?.id ?? null,
@@ -401,19 +406,15 @@ export class MaxRegistrationMenu {
       if (!result.draft.fio || text.length > 180) return ask('await_fio', message(T.fioInvalid));
       draft.fio = result.draft.fio;
     }
-    if (!hasStreet(draft.address) && !(form.mode === 'known' && context.user.full_name && context.user.phone)) {
-      if (form.state !== 'await_address' || !hasStreet(text)) return ask('await_address', message(ASK_STREET));
+    if (!hasStreet(draft.address)) {
+      if (form.state !== 'await_address' || !hasStreet(text)) return ask('await_address', message(form.mode === 'open' ? OPEN_STREET : ASK_STREET));
       draft.address = text;
     }
-    if (form.mode === 'match' && !ageRange(draft.age)) {
+    if (!ageRange(draft.age)) {
       const choice = form.state === 'await_age' && input?.kind === 'callback' && /^age:\d+$/.test(input.data)
         ? AGE_GROUPS[Number(input.data.slice(CB.agePrefix.length))] : undefined;
       if (!choice) return ask('await_age', { ...message(T.askAge), buttons: ageKeyboard() });
       draft.age = choice;
-    }
-    if (form.mode === 'known' && !form.groupName) {
-      if (form.state !== 'idle' || !input || !text || text.length > 180) return ask('idle', message(ASK_GROUP));
-      form = { ...form, groupName: text };
     }
     if (form.state === 'summary' && input?.kind === 'callback') {
       if (input.data === CB.confirm) {
@@ -424,14 +425,14 @@ export class MaxRegistrationMenu {
         return this.submit(context, form);
       }
       if (input.data === CB.redo) {
-        return this.shortStep(context, { ...form, state: 'idle', groupName: undefined, draft: { consent: true, phone: draft.phone } });
+        return this.shortStep(context, { ...form, state: 'idle', draft: { consent: true, phone: draft.phone } });
       }
     }
     const callback = (label: string, data: string): Button => ({ kind: 'callback', text: label, data });
     await ask('summary', {
       kind: 'message',
-      text: [form.mode === 'known' ? 'Запись в группу через координатора' : 'Подбор домашней группы',
-        draft.fio, draft.phone, draft.address, draft.age && 'Возраст · ' + draft.age].filter(Boolean).join('\n'),
+      text: [form.mode === 'open' ? 'Хочу открыть малую группу у себя дома и вести встречи' : 'Подбор домашней группы',
+        draft.fio, draft.phone, (form.mode === 'open' ? 'Место встреч · ' : 'Улица · ') + draft.address, draft.age && 'Возраст · ' + draft.age].filter(Boolean).join('\n'),
       buttons: [[callback('Подтвердить', CB.confirm)], [callback('Исправить', CB.redo)]],
     });
   }
@@ -532,7 +533,7 @@ export class MaxRegistrationMenu {
           form.mode === 'lookup' ? 'Для поиска ваших групп нужен номер телефона из MAX.'
             : form.mode === 'campaign' ? 'Для регистрации нужны ФИО, телефон и несколько ответов о домашней группе.'
               : form.mode === 'match' ? 'Для подбора группы нужны ФИО, телефон, улица и возрастная категория.'
-                : 'Для записи нужны ФИО, телефон и сведения о группе.',
+                : 'Чтобы открыть группу у себя дома и вести встречи, укажите ФИО, телефон, улицу и возрастную категорию.',
           'Согласны на обработку персональных данных? После согласия поделитесь своим номером через кнопку MAX.',
           POLICY_TERMS_URL, POLICY_URL,
         ].join('\n');
@@ -549,10 +550,8 @@ export class MaxRegistrationMenu {
       if (form.state === 'summary') {
         if (form.leadOnly) text = text.replace(MDG_LABEL.open, 'Готов вести встречи');
         if (form.preview) text += '\nПроверка анкеты. Заявка не будет отправлена.';
-        if (form.groupName) text += '\nГруппа для координатора · ' + form.groupName;
-        text += campaign?.id === form.expected
-          ? '\nУчастие в кампании · ' + campaign!.title
-          : form.expected === null && !campaign ? '\nЗаявка вне кампании.' : '\nПеред сохранением проверим условия кампании.';
+        if (campaign?.id === form.expected) text += '\nУчастие в кампании · ' + campaign.title;
+        else if (campaign || form.expected) text += '\nУсловия записи изменились. Проверьте заявку перед отправкой.';
       }
       await context.sendAction({ ...action, text, buttons: [...rows, BACK] });
     }
@@ -566,8 +565,8 @@ export class MaxRegistrationMenu {
       result = await new EventRegistrations(this.deps.db).intake({
         source: 'bot', userId: user.id, draft: form.draft, submissionKey: form.key, expectedCampaign: form.expected,
         campaignOnly: form.mode === 'campaign' && form.draft.mdgStatus !== 'join' && form.draft.mdgStatus !== 'home' && form.draft.mdgStatus !== 'open',
-        ...(form.groupName ? { groupName: form.groupName } : {}),
-        ...(form.mode !== 'campaign' ? { intent: 'join' as const } : form.leadOnly ? { intent: 'lead' as const } : {}),
+        ...(form.mode === 'open' ? { intent: 'open' as const } :
+          form.mode === 'match' ? { intent: 'join' as const } : form.leadOnly ? { intent: 'lead' as const } : {}),
       });
     } catch (error) {
       if (error instanceof EventError && error.status === 409) {
@@ -590,12 +589,23 @@ export class MaxRegistrationMenu {
     }
     await this.deps.db.query('DELETE FROM max_menu_sessions WHERE user_id = $1', [user.id]);
     if (result.request) await this.notify(result.request);
-    const confirmation = form.mode !== 'campaign' || ['join', 'home', 'open'].includes(form.draft.mdgStatus ?? '')
-      ? 'Заявка передана координатору.'
-      : 'Участие в кампании сохранено.';
+    const openGroup = form.mode === 'open' || (form.mode === 'campaign' && form.draft.mdgStatus === 'open' && !form.leadOnly);
+    const joinGroup = form.mode === 'match' || form.draft.mdgStatus === 'join';
+    const confirmation = openGroup ? 'Заявка на открытие малой группы принята. Вам позвонит координатор.'
+      : joinGroup ? 'Заявка на подбор группы принята. Вам позвонит распределитель.'
+        : result.request ? 'Заявка передана координатору.' : 'Участие в кампании сохранено.';
+    let survey: string | undefined;
+    if (result.request && (openGroup || joinGroup)) {
+      try {
+        survey = await createSurveyLink(this.deps.db, this.surveyOrigin, result.request.id, openGroup ? 'open' : 'join');
+      } catch {
+        this.deps.logger.error('Не удалось создать ссылку на дополнительную анкету');
+      }
+    }
     const campaign = result.campaign && result.number !== null
       ? '\n' + result.campaign.title + '\nРегистрация №' + result.number + '\nВыдача до ' + result.campaign.lastDay + ' включительно.'
       : '';
-    await this.showMain(context, confirmation + campaign);
+    const invitation = survey ? '\n\nЕсли хотите, расскажите немного о себе. Это поможет нам подготовиться к звонку. Анкета доступна 7 дней.' : '';
+    await this.showMain(context, confirmation + campaign + invitation, survey);
   }
 }

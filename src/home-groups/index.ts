@@ -16,6 +16,7 @@ import { createCoordinatorContacts } from '../core/coordinatorContacts.js';
 import { createLeaderMessage } from '../core/leaderMessage.js';
 import { CoordinatorContactsRepo } from '../db/repos/coordinatorContacts.repo.js';
 import { startAutoMatching } from './matching/scheduler.js';
+import { groupSurvey } from './groupSurvey.js';
 import { createHomeGroupsServer } from './server.js';
 import { createEventsApi } from './events/api.js';
 import { eventMessagingOptions } from './events/messages.js';
@@ -103,6 +104,7 @@ async function main(): Promise<void> {
   };
 
   const server = createHomeGroupsServer({
+    survey: groupSurvey(db),
     auth,
     staff,
     creator,

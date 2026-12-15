@@ -78,6 +78,7 @@ async function main(): Promise<void> {
 
   const router = new Router(deps, {
     backgroundNotify: true,
+    surveyOrigin: process.env['GROUP_SURVEY_URL'] || cfg.HG_PUBLIC_URL,
     maxMenuAudience: cfg.MAX_REGISTRATION_MENU,
     maxMenuSubmissions: cfg.MAX_REGISTRATION_MENU_SUBMISSIONS,
   });

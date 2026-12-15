@@ -65,10 +65,21 @@ HG_PORT_VALUE="$(grep -E '^HG_PORT=' .env 2>/dev/null | tail -n 1 | cut -d= -f2-
 if [ "${MAX_PUBLIC_CHECK:-}" = 1 ]; then
   docker compose exec -T bot node -e '
     const env = process.env;
+    const origin = env.GROUP_SURVEY_URL || env.HG_PUBLIC_URL;
+    console.log("MAX анкета: HTTPS " + (origin && origin.startsWith("https://") ? "настроен" : "не задан"));
     if (env.MAX_REGISTRATION_MENU !== "all" || env.MAX_REGISTRATION_MENU_SUBMISSIONS !== "true" ||
         !(env.ENABLED_PLATFORMS || "").toLowerCase().split(",").some(x => x.trim() === "max")) process.exit(1);
   '
   echo "MAX: домашние группы и приём заявок открыты"
+  if command -v ss >/dev/null; then
+    for port in 80 443; do
+      if ss -H -ltn "sport = :$port" | grep -q .; then
+        echo "Анкета: порт $port используется"
+      else
+        echo "Анкета: порт $port свободен"
+      fi
+    done
+  fi
 elif [ "${MAX_PREVIEW_CHECK:-}" = 1 ]; then
   printf '%s' "$MAX_REGISTRATION_MENU" | docker compose exec -T bot node -e '
     const id = require("node:fs").readFileSync(0, "utf8");

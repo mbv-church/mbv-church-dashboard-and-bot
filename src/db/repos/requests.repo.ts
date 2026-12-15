@@ -70,6 +70,7 @@ const WITH_USER = `
 
 /** Заявка в том виде, в каком её ждёт дашборд: имена полей как в листе ЗАЯВКИ. */
 export interface DashboardRequest {
+  survey_fields?: { label: string; value: string }[] | null;
   intake_intent?: 'join' | 'home' | 'lead' | 'open' | null;
   id: number;
   /** Человек заявки — регистрация (участник в боте или склеенный с ним по телефону, миграция 057)… */
@@ -351,7 +352,7 @@ export class RequestsRepo {
       // Данные человека — из его записи (миграция 057): регистрации или карточки. Поля самой заявки — снимок «как
       // пришла» (raw_*): по нему координатор сверяет, как система поняла заявку, но текущие данные из него не берутся.
       `SELECT r.id, r.user_id, r.person_id::int AS person_id, r.group_id,
-              ep.deleted_at IS NOT NULL AS event_program_deleted, r.replaced_by_request_id, r.intake_intent,
+              ep.deleted_at IS NOT NULL AS event_program_deleted, r.replaced_by_request_id, r.intake_intent, qs.answers AS survey_fields,
               ${PERSON('full_name', 'full_name', 'r.fio')} AS fio,
               r.responsible, r.status,
               coalesce(r.requested_at, r.created_at::date) AS date,
@@ -382,6 +383,7 @@ export class RequestsRepo {
          FROM requests r
          LEFT JOIN users u ON u.id = r.user_id
          LEFT JOIN persons p ON p.id = r.person_id
+         LEFT JOIN group_questionnaires qs ON qs.request_id = r.id AND qs.user_id = r.user_id
          LEFT JOIN event_programs ep ON ep.id = r.event_program_id
          LEFT JOIN LATERAL (SELECT answers FROM event_surveys WHERE registration_id = r.event_registration_id ORDER BY submitted_at, id LIMIT 1) s ON true
         WHERE r.archived_at IS NULL

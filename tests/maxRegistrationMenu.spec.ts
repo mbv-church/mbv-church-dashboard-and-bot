@@ -36,7 +36,7 @@ function makeRouter(submit = false, audience = 'max:' + account) {
     db, platforms: new Map<PlatformName, Platform>([['max', max], ['telegram', telegram]]),
     admins: new Map([['telegram', ['700']]]), extraQuestions: 'off', broadcastRate: 1000,
     schedule: { startDate: '2026-11-01', totalDays: 40, broadcastTime: '07:00', timezone: 'Europe/Moscow' },
-  }), { maxMenuAudience: audience, maxMenuSubmissions: submit });
+  }), { maxMenuAudience: audience, maxMenuSubmissions: submit, surveyOrigin: 'https://groups.example.org' });
 }
 
 function tap(router: Router, data: string) {
@@ -118,7 +118,7 @@ test('права перепроверяются на старой кнопке �
   expect(telegram.sent).toHaveLength(0);
 });
 
-test.each([false, true])('заявка в известную группу, ранняя запись открыта = %s', async (open) => {
+test.each([false, true])('открытие малой группы, ранняя запись открыта = %s', async (open) => {
   if (open) {
     const today = moscowDate();
     await new EventPrograms(db).create({
@@ -129,25 +129,28 @@ test.each([false, true])('заявка в известную группу, ра�
   const router = makeRouter(true);
   const say = (text: string) => router.handle({ kind: 'text', text, ctx: context() });
   await tap(router, 'max-menu:known');
+  expect(max.sent.at(-1)?.buttons?.flat().slice(0,2).map(b=>b.text)).toEqual(['Подобрать группу','Открыть малую группу']);
+  await tap(router, 'max-menu:open');
   await tap(router, formData(CB.consentYes));
   await router.handle({ kind: 'contact', ctx: context(), phone: '79001234567', isOwn: true, verifiedMaxPhone: true });
   await say('Тестов Тест Тестович');
   await say('ул. Рылеева');
-  await say('ДГ-42');
+  await tap(router, formData('age:2'));
+  expect(max.sent.at(-1)?.text).not.toContain('вне кампании');
   const confirm = formData(CB.confirm);
   expect(telegram.sent).toHaveLength(0);
   await tap(router, confirm);
-  expect(max.sent.at(-1)?.text).toContain('Заявка передана');
+  expect(max.sent.at(-1)?.text).toContain('позвонит координатор');
+  expect(max.sent.at(-1)?.buttons?.[0]?.[0]).toMatchObject({kind:'url',url:expect.stringMatching(/^https:\/\/groups\.example\.org\/group-form\/open#[a-f0-9]{64}$/)});
   expect(max.sent.at(-1)?.text.includes('Регистрация №')).toBe(open);
   await tap(router, confirm);
-  expect((await db.query('SELECT text FROM requests')).rows).toEqual([{ text: 'ДГ-42' }]);
+  expect((await db.query('SELECT type,intake_intent FROM requests')).rows).toEqual([{ type: 'lead_group', intake_intent: 'open' }]);
   expect((await db.query('SELECT id FROM event_registrations')).rowCount).toBe(open ? 1 : 0);
   expect((await db.query('SELECT id FROM users WHERE consent_at IS NOT NULL')).rowCount).toBe(1);
   expect(telegram.sent).toHaveLength(1);
   await tap(router, 'max-menu:home');
   expect(max.sent.at(-1)?.buttons?.flat().some(b => b.text === 'Моя регистрация')).toBe(open);
   await tap(router, 'max-menu:match');
-  await tap(router, formData('age:2'));
   expect(formData(CB.confirm)).toContain('max-menu:form:');
 });
 
@@ -320,6 +323,8 @@ test('подбор запрашивает номер при отсутствии
   expect(max.sent.at(-1)?.text).toContain('40-55');
   expect(telegram.sent).toHaveLength(0);
   await tap(next, formData(CB.confirm));
+  expect(max.sent.at(-1)?.text).toContain('позвонит распределитель');
+  expect(max.sent.at(-1)?.buttons?.[0]?.[0]).toMatchObject({kind:'url',url:expect.stringContaining('/group-form/join#')});
   expect((await db.query('SELECT age, address_raw, consent_at FROM users WHERE id=$1',[id])).rows[0]).toEqual({
     age:'40-55',address_raw:'Невский проспект',consent_at:consent,
   });
