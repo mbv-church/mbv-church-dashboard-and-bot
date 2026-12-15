@@ -62,7 +62,14 @@ fi
 # Порт нового интерфейса берём из .env построчно, а не через `. ./.env`: в файле
 # есть значения с пробелами и «;» (CHURCH_BRANCHES), shell их не переварит.
 HG_PORT_VALUE="$(grep -E '^HG_PORT=' .env 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '\r"\047 ' || true)"
-if [ "${MAX_PREVIEW_CHECK:-}" = 1 ]; then
+if [ "${MAX_PUBLIC_CHECK:-}" = 1 ]; then
+  docker compose exec -T bot node -e '
+    const env = process.env;
+    if (env.MAX_REGISTRATION_MENU !== "all" || env.MAX_REGISTRATION_MENU_SUBMISSIONS !== "true" ||
+        !(env.ENABLED_PLATFORMS || "").toLowerCase().split(",").some(x => x.trim() === "max")) process.exit(1);
+  '
+  echo "MAX: домашние группы и приём заявок открыты"
+elif [ "${MAX_PREVIEW_CHECK:-}" = 1 ]; then
   printf '%s' "$MAX_REGISTRATION_MENU" | docker compose exec -T bot node -e '
     const id = require("node:fs").readFileSync(0, "utf8");
     const env = process.env;

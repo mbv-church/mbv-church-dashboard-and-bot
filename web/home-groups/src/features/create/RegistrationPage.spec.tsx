@@ -11,6 +11,19 @@ afterEach(() => vi.unstubAllGlobals());
 const OK = () => json({ ok: true, id: 41, registrationNo: 7 });
 const PAGE = '/registration';
 
+test('QR открывает меню MAX и не отправляет заполненную форму стойки', async () => {
+  const user = userEvent.setup();
+  const mock = await openPage();
+  await user.type(fio(), 'Тест');
+  const summary = screen.getByText('QR-код для записи через MAX');
+  await user.click(summary);
+  expect(screen.getByRole('link', { name: 'Открыть меню МБВ в MAX' }))
+    .toHaveAttribute('href', 'https://max.ru/id7802061138_bot?start=menu');
+  await user.click(summary);
+  expect(fio()).toHaveValue('Тест');
+  expect(posts(mock)).toHaveLength(0);
+});
+
 const fio = () => screen.getByRole('textbox', { name: 'ФИО' });
 const phone = () => screen.getByRole('textbox', { name: 'Телефон' });
 const status = () => screen.getByRole('combobox', { name: 'Малая группа' });

@@ -1,0 +1,26 @@
+name: Подсказка меню MAX
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && vars.MAX_MENU_PUBLIC == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.SSH_DEPLOY_KEY }}
+      - name: Обновить подсказку меню без отправки сообщений
+        env:
+          SSH_PORT: ${{ secrets.SSH_HOST_PORT }}
+          SSH_TARGET: ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST_IP }}
+          DEPLOY_PATH: ${{ secrets.SSH_DEPLOY_PATH }}
+        run: |
+          mkdir -p ~/.ssh
+          ssh-keyscan -p "$SSH_PORT" -H "${{ secrets.SSH_HOST_IP }}" >> ~/.ssh/known_hosts
+          ssh -o ConnectTimeout=20 -p "$SSH_PORT" "$SSH_TARGET" "cd '$DEPLOY_PATH' && docker compose exec -T bot node dist/maxMenuCommand.js"
