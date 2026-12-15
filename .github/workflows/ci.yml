@@ -120,6 +120,7 @@ jobs:
           SSH_TARGET: ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST_IP }}
           DEPLOY_PATH: ${{ secrets.SSH_DEPLOY_PATH }}
           MAX_MENU_PUBLIC: ${{ vars.MAX_MENU_PUBLIC }}
+          SURVEY_PILOT: ${{ secrets.MAX_SURVEY_PILOT }}
           MAX_PREVIEW_ID: ${{ secrets.MAX_PREVIEW_ID }}
         run: |
           remote() { ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=20 -p "$SSH_PORT" "$SSH_TARGET" "$@"; }
@@ -128,8 +129,9 @@ jobs:
             echo "::error::Для предпросмотра MAX нужен один числовой ID"
             exit 1
           fi
+          if [[ -n "$SURVEY_PILOT" && ! "$SURVEY_PILOT" =~ ^[1-9][0-9]{0,18}$ ]]; then exit 1; fi
           if [[ "$MAX_MENU_PUBLIC" == true ]]; then MAX_PREVIEW_ID=public; fi
-          SHA="$(printf '%s\n' "$MAX_PREVIEW_ID" | remote "set -eu; IFS= read -r preview; if [ \"\$preview\" = public ]; then export MAX_REGISTRATION_MENU=all MAX_REGISTRATION_MENU_SUBMISSIONS=true MAX_PUBLIC_CHECK=1; elif [ -n \"\$preview\" ]; then export MAX_REGISTRATION_MENU=\"\$preview\" MAX_REGISTRATION_MENU_SUBMISSIONS=false MAX_PREVIEW_CHECK=1; fi; cd '$DEPLOY_PATH'; ./scripts/backup.sh >&2; git pull --ff-only origin main >&2; ./scripts/deploy-detached.sh")"
+          SHA="$(printf '%s\n' "$MAX_PREVIEW_ID" "$SURVEY_PILOT" | remote "set -eu; IFS= read -r preview; IFS= read -r pilot; if [ -n \"\$pilot\" ]; then export GROUP_SURVEY_PILOT=\"\$pilot\" GROUP_SURVEY_URL=https://5.23.48.25; fi; if [ \"\$preview\" = public ]; then export MAX_REGISTRATION_MENU=all MAX_REGISTRATION_MENU_SUBMISSIONS=true MAX_PUBLIC_CHECK=1; elif [ -n \"\$preview\" ]; then export MAX_REGISTRATION_MENU=\"\$preview\" MAX_REGISTRATION_MENU_SUBMISSIONS=false MAX_PREVIEW_CHECK=1; fi; cd '$DEPLOY_PATH'; ./scripts/backup.sh >&2; git pull --ff-only origin main >&2; ./scripts/deploy-detached.sh")"
           echo "деплой $SHA запущен на сервере, жду итога"
           FROM=0
           # 120 опросов по 15 секунд — полчаса: столько сборка не идёт даже на холодном кэше.

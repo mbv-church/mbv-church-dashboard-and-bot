@@ -71,13 +71,35 @@ if [ "${MAX_PUBLIC_CHECK:-}" = 1 ]; then
         !(env.ENABLED_PLATFORMS || "").toLowerCase().split(",").some(x => x.trim() === "max")) process.exit(1);
   '
   echo "MAX: домашние группы и приём заявок открыты"
-  if command -v ss >/dev/null; then
-    for port in 80 443; do
-      if ss -H -ltn "sport = :$port" | grep -q .; then
-        echo "Анкета: порт $port используется"
-      else
-        echo "Анкета: порт $port свободен"
+  if [ -n "${GROUP_SURVEY_PILOT:-}" ]; then
+    printf '%s' "$GROUP_SURVEY_PILOT" | docker compose exec -T bot node -e '
+      const pilot = require("node:fs").readFileSync(0, "utf8");
+      if (process.env.GROUP_SURVEY_PILOT !== pilot || !/^[1-9][0-9]{0,18}$/.test(pilot)) process.exit(1);
+    '
+    echo "MAX: анкеты включены только для тестового профиля"
+    docker compose --profile survey up -d survey-cert survey-https
+    for n in $(seq 1 36); do
+      if docker compose exec -T bot node -e '
+        const ip = new URL(process.env.GROUP_SURVEY_URL).hostname;
+        const req = require("node:https").get({
+          hostname: "survey-https", path: "/group-form/join", headers: {host: ip},
+          checkServerIdentity: (_, cert) => require("node:tls").checkServerIdentity(ip, cert)
+        }, res => {
+          let body = "";
+          res.on("data", chunk => body += chunk);
+          res.on("end", () => process.exit(res.statusCode === 200 && body.includes("/group-form/app.js") ? 0 : 1));
+        });
+        req.on("error", () => process.exit(1));
+        setTimeout(() => process.exit(1), 4000);
+      '; then
+        echo "Анкета HTTPS готова"
+        break
       fi
+      if [ "$n" = 36 ]; then
+        docker compose --profile survey logs --tail 20 survey-cert survey-https >&2
+        exit 1
+      fi
+      sleep 4
     done
   fi
 elif [ "${MAX_PREVIEW_CHECK:-}" = 1 ]; then
