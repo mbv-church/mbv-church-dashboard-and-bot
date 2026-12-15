@@ -4,6 +4,8 @@ import type { UserRow } from '../db/repos/users.repo.js';
 import type { Deps } from '../deps.js';
 import { UUID } from '../home-groups/events/contracts.js';
 import { canonicalEventUser } from '../home-groups/events/identity.js';
+import { myGroups, groupCards } from '../home-groups/events/myGroups.js';
+import { normalizePhone } from './phone.js';
 import { campaignGroupMembership } from '../home-groups/events/membership.js';
 import { EventError, EventPrograms } from '../home-groups/events/programs.js';
 import { EventRegistrations, savedDraft } from '../home-groups/events/registrations.js';
@@ -21,7 +23,7 @@ const BACK = [button('Главное меню', 'home')];
 const CLOSED = 'Запись на эту кампанию закрыта.';
 const ASK_GROUP = 'Укажите номер группы или имя её ведущего. Координатор уточнит группу по вашему ответу.';
 type Campaign = Awaited<ReturnType<EventPrograms['openRegistration']>>;
-type Mode = 'match' | 'known' | 'campaign';
+type Mode = 'match' | 'known' | 'campaign' | 'lookup';
 
 interface MaxForm {
   key: string;
@@ -34,6 +36,7 @@ interface MaxForm {
   prompt: OutAction[];
   groupName?: string;
   leadOnly?: boolean;
+  preview?: boolean;
 }
 
 interface MenuContext {
@@ -117,32 +120,32 @@ export class MaxRegistrationMenu {
   private async showMain(context: MenuContext, text = 'Выберите раздел.'): Promise<void> {
     const { user } = context;
     const profile = await canonicalEventUser(this.deps.db, user.id);
-    const [open, preview, form, registration] = await Promise.all([
+    const [open, preview, form] = await Promise.all([
       this.programs.openRegistration(),
       this.mayPreview(profile),
       this.form(user.id),
-      this.registration(profile),
     ]);
-    if (form?.active && this.submissions) await this.save(user.id, { ...form, active: false });
+    if (form?.preview || form?.mode === 'lookup') await this.deps.db.query('DELETE FROM max_menu_sessions WHERE user_id=$1', [user.id]);
+    else if (form?.active) await this.save(user.id, { ...form, active: false });
     const rows: Button[][] = [[button('Домашние группы', 'groups')]];
     if (open) rows.push([button('Кампания · ' + open.title, 'campaign:' + open.id)]);
-    if (registration || user.registration_no !== null) rows.push([button('Моя регистрация', 'status')]);
+    if (open && await this.registration(profile, open.id)) rows.push([button('Моя регистрация', 'status')]);
     if (preview) rows.push([button('Водное крещение', 'baptism'), button('Шаги', 'steps')]);
-    if (form && this.submissions && (form.mode !== 'campaign' || open?.id === form.expected)) {
+    if (form && this.submissions && !form.preview && form.mode !== 'lookup' && (form.mode !== 'campaign' || open?.id === form.expected)) {
       rows.push([button('Продолжить анкету', 'resume')]);
     }
     await this.reply(context, text, rows);
   }
 
-  private async registration(profile: number, campaign?: string) {
+  private async registration(profile: number, campaign: string) {
     const { rows } = await this.deps.db.query<{ number: number; title: string; issued: boolean; lastDay: string; available: boolean }>(
       `SELECT r.registration_no AS number, p.title, p.end_date::text AS "lastDay",
           p.archived_at IS NULL AND (now() AT TIME ZONE 'Europe/Moscow')::date BETWEEN p.registration_open AND p.end_date AS available,
           EXISTS (SELECT 1 FROM event_kit_issues k WHERE k.registration_id = r.id AND k.undone_at IS NULL) AS issued
          FROM event_registrations r JOIN event_programs p ON p.id = r.program_id
-        WHERE r.user_id = $1 AND p.deleted_at IS NULL AND p.kind = 'campaign' AND ($2::uuid IS NULL OR r.program_id = $2)
+        WHERE r.user_id = $1 AND p.deleted_at IS NULL AND p.kind = 'campaign' AND r.program_id = $2 AND p.archived_at IS NULL
         ORDER BY available DESC, r.registered_at DESC LIMIT 1`,
-      [profile, campaign ?? null],
+      [profile, campaign],
     );
     return rows[0];
   }
@@ -195,12 +198,14 @@ export class MaxRegistrationMenu {
 
   private async choose(context: MenuContext, command: string): Promise<void> {
     if (command.startsWith(FORM)) {
-      if (this.submissions) {
-        await this.formAnswer(context, command.slice(FORM.length));
-      } else {
-        await this.reply(context, 'Отправка анкеты сейчас недоступна.', [BACK]);
-      }
+      await this.formAnswer(context, command.slice(FORM.length));
       return;
+    }
+    if (command !== 'resume' && command !== 'home') {
+      const active = await this.form(context.user.id);
+      if (active?.active && active.preview) {
+        await this.deps.db.query('DELETE FROM max_menu_sessions WHERE user_id=$1', [context.user.id]);
+      } else if (active?.active) await this.save(context.user.id, { ...active, active: false });
     }
     if (command.startsWith('campaign:')) {
       await this.campaign(context, command.slice('campaign:'.length));
@@ -210,27 +215,38 @@ export class MaxRegistrationMenu {
       case 'home':
         await this.showMain(context);
         return;
-      case 'groups':
-        await this.reply(context, 'Домашние группы', [
+      case 'groups': {
+        const groups = await myGroups(this.deps.db, context.user.id);
+        const rows = [
           [button('Подобрать группу', 'match')],
           [button('Записаться в группу', 'known')],
           BACK,
-        ]);
+        ];
+        if (groups.length) rows.unshift([button(groups.length === 1 ? 'Моя группа' : 'Мои группы', 'mine')]);
+        else rows.splice(2, 0, [button('Найти мои группы по телефону', 'lookup')]);
+        await this.reply(context, 'Домашние группы', rows);
         return;
+      }
+      case 'mine':
+        await this.listGroups(context);
+        return;
+      case 'lookup':
       case 'match':
       case 'known':
         await this.begin(context, command, await this.programs.openRegistration());
         return;
       case 'status': {
         const profile = await canonicalEventUser(this.deps.db, context.user.id);
-        const registered = await this.registration(profile);
+        const open = await this.programs.openRegistration();
+        if (!open) return this.showMain(context, CLOSED);
+        const registered = await this.registration(profile, open.id);
         if (registered) await this.showCard(context, registered);
         else await this.reply(context, 'Регистрация пока не найдена.', [BACK]);
         return;
       }
       case 'resume': {
         const form = await this.form(context.user.id);
-        if (!this.submissions || !form) {
+        if (!form || !this.submissions || form.preview || form.mode === 'lookup') {
           await this.showMain(context);
           return;
         }
@@ -287,9 +303,20 @@ export class MaxRegistrationMenu {
   }
 
   private async begin(context: MenuContext, mode: Mode, open: Campaign): Promise<void> {
+    if (mode !== 'campaign') {
+      const profileId = await canonicalEventUser(this.deps.db, context.user.id);
+      const profile = await this.deps.users.findById(profileId) ?? context.user;
+      const { consent, fio, phone, address, location } = savedDraft(profile, {});
+      const draft: Draft = mode === 'lookup' ? { consent } : { consent, fio, phone, address, location };
+      const form: MaxForm = {
+        key: randomUUID(), step: randomUUID(), mode, state: 'idle', draft, expected: open?.id ?? null,
+        active: true, prompt: [], preview: !this.submissions,
+      };
+      await this.shortStep(context, form);
+      return;
+    }
     if (!this.submissions) {
-      const heading = mode === 'campaign' ? open?.title : mode === 'known' ? 'Записаться в группу' : 'Подобрать группу';
-      await this.reply(context, heading + '\nСейчас доступен предпросмотр.', mode === 'campaign' ? [BACK] : [[button('Назад', 'groups')], BACK]);
+      await this.reply(context, (open?.title ?? 'Кампания') + '\nСейчас доступен предпросмотр.', [BACK]);
       return;
     }
 
@@ -300,20 +327,87 @@ export class MaxRegistrationMenu {
     const form: MaxForm = {
       key: randomUUID(), step: randomUUID(), mode, state: 'idle', draft: base, expected: open?.id ?? null, active: true, prompt: [],
     };
-    if (mode === 'known' && consent) {
-      form.prompt = [{ kind: 'message', text: ASK_GROUP }];
-      await this.save(context.user.id, form);
-      await this.sendForm(context, form);
-      return;
-    }
-    if (mode === 'campaign') {
-      const membership = await campaignGroupMembership(this.deps.db, context.user.id);
-      if (membership.length) {
-        const links = membership.map(({ id, role }) => (role === 'leader' ? 'Веду' : 'Посещаю') + ' · группа №' + id);
-        await this.reply(context, 'В портале указаны ваши связи с группами. Подтвердите или уточните свой ответ в анкете.\n' + links.join('\n'));
-      }
+    const membership = await campaignGroupMembership(this.deps.db, context.user.id);
+    if (membership.length) {
+      const links = membership.map(({ id, role }) => (role === 'leader' ? 'Веду' : 'Посещаю') + ' · группа №' + id);
+      await this.reply(context, 'В портале указаны ваши связи с группами. Подтвердите или уточните свой ответ в анкете.\n' + links.join('\n'));
     }
     await this.apply(context, form, await this.startForm(context, form));
+  }
+
+  private async listGroups(context: MenuContext, phone?: string) {
+    const groups = await myGroups(this.deps.db, context.user.id, phone);
+    await this.reply(context, groupCards(groups) || 'Не удалось подтвердить участие в действующей группе. Уточните данные у координатора.',
+      [[button('Домашние группы', 'groups')], BACK]);
+  }
+
+  private async shortStep(context: MenuContext, form: MaxForm, input?: IncomingUpdate): Promise<void> {
+    const draft = { ...form.draft };
+    const close = async () => {
+      await this.deps.db.query('DELETE FROM max_menu_sessions WHERE user_id=$1 AND data->>\'key\'=$2', [context.user.id, form.key]);
+    };
+    const ask = async (state: FsmState, action: OutAction) => {
+      const next = { ...form, draft, state, step: randomUUID(), prompt: [action] };
+      await this.save(context.user.id, next);
+      await this.sendForm(context, next);
+    };
+    const message = (text: string): OutAction => ({ kind: 'message', text });
+    const text = input?.kind === 'text' ? input.text.trim() : '';
+    if (input?.kind === 'callback' && input.data === CB.consentNo) {
+      await close();
+      return this.showMain(context, 'Анкета закрыта.');
+    }
+    if (input?.kind === 'callback' && input.data === CB.consentYes && form.state === 'await_consent') {
+      draft.consent = true;
+      if (!form.preview && form.mode !== 'lookup') await this.deps.users.saveConsent(context.user.id);
+    }
+    if (!draft.consent) return ask('await_consent', askConsent().actions[0]!);
+    if (!draft.phone) {
+      const phone = input?.kind === 'contact' && input.isOwn && input.verifiedMaxPhone && normalizePhone(input.phone);
+      if (!phone) return ask('await_phone', { kind: 'request_contact', text: input && input.kind !== 'callback'
+        ? 'Номер не подтверждён. Нажмите кнопку «Поделиться номером» под этим сообщением.'
+        : 'Поделитесь своим номером через кнопку MAX.' });
+      if (form.mode === 'lookup') {
+        await close();
+        return this.listGroups(context, phone);
+      }
+      draft.phone = phone;
+    }
+    if (!draft.fio) {
+      if (input?.kind !== 'text' || form.state !== 'await_fio') return ask('await_fio', message(T.askFio));
+      const result = handleUpdate({ state: 'await_fio', draft, update: input, registered: false, extraQuestions: false });
+      if (!result.draft.fio || text.length > 180) return ask('await_fio', message(T.fioInvalid));
+      draft.fio = result.draft.fio;
+    }
+    if (!draft.address && !draft.location && !(form.mode === 'known' && context.user.full_name && context.user.phone)) {
+      if (form.state !== 'await_address' || text.length < 3 || text.length > 200) {
+        return ask('await_address', message('Напишите адрес для подбора группы — улицу и дом без номера квартиры. Можно указать район или метро.'));
+      }
+      draft.address = text;
+    }
+    if (form.mode === 'known' && !form.groupName) {
+      if (form.state !== 'idle' || !input || !text || text.length > 180) return ask('idle', message(ASK_GROUP));
+      form = { ...form, groupName: text };
+    }
+    if (form.state === 'summary' && input?.kind === 'callback') {
+      if (input.data === CB.confirm) {
+        if (!this.submissions || form.preview) {
+          await close();
+          return this.showMain(context, 'Проверка завершена. Заявка не отправлена.');
+        }
+        return this.submit(context, form);
+      }
+      if (input.data === CB.redo) {
+        return this.shortStep(context, { ...form, state: 'idle', groupName: undefined, draft: { consent: true, phone: draft.phone } });
+      }
+    }
+    const callback = (label: string, data: string): Button => ({ kind: 'callback', text: label, data });
+    await ask('summary', {
+      kind: 'message',
+      text: [form.mode === 'known' ? 'Запись в группу через координатора' : 'Подбор домашней группы',
+        draft.fio, draft.phone, draft.address ?? draft.location].filter(Boolean).join('\n'),
+      buttons: [[callback('Подтвердить', CB.confirm)], [callback('Исправить', CB.redo)]],
+    });
   }
 
   private async startForm(context: MenuContext, form: MaxForm): Promise<FsmResult> {
@@ -326,32 +420,28 @@ export class MaxRegistrationMenu {
 
   async continue(context: MenuContext): Promise<boolean> {
     const { update, user } = context;
-    if (!this.submissions || !maxMenuAllowed(this.audience, update.ctx) ||
+    if (!maxMenuAllowed(this.audience, update.ctx) ||
         !(update.kind === 'contact' || update.kind === 'text' && !update.text.trimStart().startsWith('/'))) return false;
     const form = await this.form(user.id);
-    if (!form?.active) return false;
+    if (!form?.active || Boolean(form.preview) !== !this.submissions) return false;
     if (!await this.claim(context)) return true;
-    if (form.mode === 'known' && form.state === 'idle' && !form.groupName) {
-      if (update.kind !== 'text' || update.text.trim().length < 2 || update.text.trim().length > 180) {
-        await this.reply(context, ASK_GROUP);
-        return true;
-      }
-      const changed = { ...form, groupName: update.text.trim() };
-      await this.apply(context, changed, await this.startForm(context, changed));
-    } else {
-      await this.apply(context, form, await this.updateForm(context, form, update));
-    }
+    if (form.mode !== 'campaign') await this.shortStep(context, form, update);
+    else await this.apply(context, form, await this.updateForm(context, form, update));
     return true;
   }
 
   private async formAnswer(context: MenuContext, payload: string): Promise<void> {
     const form = await this.form(context.user.id);
     const separator = payload.indexOf(':');
-    if (!form?.active || separator < 0 || payload.slice(0, separator) !== form.step) {
+    if (!form?.active || Boolean(form.preview) !== !this.submissions || separator < 0 || payload.slice(0, separator) !== form.step) {
       await this.reply(context, 'Эта кнопка относится к прежнему шагу. Вернитесь в главное меню.', [BACK]);
       return;
     }
     const data = payload.slice(separator + 1);
+    if (form.mode !== 'campaign' && context.update.kind === 'callback') {
+      await this.shortStep(context, form, { ...context.update, data });
+      return;
+    }
     if (form.state === 'summary' && data === CB.confirm) {
       await this.submit(context, form);
       return;
@@ -367,26 +457,13 @@ export class MaxRegistrationMenu {
     const extraQuestions = extraQuestionsEnabled(
       await this.deps.extraQuestionsNow(), update.ctx.platform, update.ctx.platformUserId,
     );
-    const run = (state: FsmState, draft: Draft, event: IncomingUpdate) => handleUpdate({ state, draft, update: event, registered: false, extraQuestions });
-    const result = run(form.state, form.draft, update);
-    if (form.mode !== 'campaign' && result.state === 'await_mdg') {
-      return run('await_mdg', result.draft, { kind: 'callback', ctx: context.update.ctx, data: CB.mdgJoin, callbackId: '' });
-    }
-    return result;
+    return handleUpdate({ state: form.state, draft: form.draft, update, registered: false, extraQuestions });
   }
 
   private async apply(context: MenuContext, form: MaxForm, result: FsmResult): Promise<void> {
     if (!result.actions.length && result.state === form.state) return;
     if (result.effects.some((effect) => effect.kind === 'consent')) {
       await this.deps.users.saveConsent(context.user.id);
-      if (form.mode === 'known' && !form.groupName) {
-        const changed: MaxForm = {
-          ...form, draft: result.draft, state: 'idle', step: randomUUID(), prompt: [{ kind: 'message', text: ASK_GROUP }],
-        };
-        await this.save(context.user.id, changed);
-        await this.sendForm(context, changed);
-        return;
-      }
     }
     if (result.state === 'idle') {
       await this.deps.db.query('DELETE FROM max_menu_sessions WHERE user_id = $1', [context.user.id]);
@@ -409,7 +486,9 @@ export class MaxRegistrationMenu {
       let text = action.text;
       if (text === T.greeting) {
         text = [
-          'Для записи нужны ФИО, телефон и несколько ответов о домашней группе.',
+          form.mode === 'lookup' ? 'Для поиска ваших групп нужен номер телефона из MAX.'
+            : form.mode === 'campaign' ? 'Для регистрации нужны ФИО, телефон и несколько ответов о домашней группе.'
+              : 'Для записи нужны ФИО, телефон и адрес без квартиры.',
           'Продолжая, вы даёте согласие на обработку персональных данных.',
           POLICY_TERMS_URL, POLICY_URL,
         ].join('\n');
@@ -418,13 +497,14 @@ export class MaxRegistrationMenu {
       const scope = (data: string) => FORM + form.step + ':' + data;
       const rows = (action.buttons ?? []).map((row) => row
         .filter((b) => b.kind !== 'callback' || b.data !== CB.back || form.mode === 'campaign')
-        .map((b) => b.kind === 'callback' ? button(b.data === CB.confirm ? 'Подтвердить' : b.text, scope(b.data)) : b)
+        .map((b) => b.kind === 'callback' ? button(b.data === CB.confirm ? (form.preview ? 'Завершить проверку' : 'Подтвердить') : b.text, scope(b.data)) : b)
       ).filter((row) => row.length);
       if (form.state === 'await_mdg' && rows.some((row) => row.some((b) => b.kind === 'callback' && b.data === PREFIX + scope(CB.mdgOpen)))) {
         rows.push([button('Стать ведущим', scope(LEAD))]);
       }
       if (form.state === 'summary') {
         if (form.leadOnly) text = text.replace(MDG_LABEL.open, 'Готов вести встречи');
+        if (form.preview) text += '\nПроверка анкеты. Заявка не будет отправлена.';
         if (form.groupName) text += '\nГруппа для координатора · ' + form.groupName;
         text += campaign?.id === form.expected
           ? '\nУчастие в кампании · ' + campaign!.title
@@ -435,6 +515,7 @@ export class MaxRegistrationMenu {
   }
 
   private async submit(context: MenuContext, form: MaxForm): Promise<void> {
+    if (!this.submissions || form.preview || form.mode === 'lookup') return;
     const { user } = context;
     let result: Awaited<ReturnType<EventRegistrations['intake']>>;
     try {
@@ -442,7 +523,7 @@ export class MaxRegistrationMenu {
         source: 'bot', userId: user.id, draft: form.draft, submissionKey: form.key, expectedCampaign: form.expected,
         campaignOnly: form.mode === 'campaign' && form.draft.mdgStatus !== 'join' && form.draft.mdgStatus !== 'home' && form.draft.mdgStatus !== 'open',
         ...(form.groupName ? { groupName: form.groupName } : {}),
-        ...(form.leadOnly ? { intent: 'lead' as const } : {}),
+        ...(form.mode !== 'campaign' ? { intent: 'join' as const } : form.leadOnly ? { intent: 'lead' as const } : {}),
       });
     } catch (error) {
       if (error instanceof EventError && error.status === 409) {
@@ -465,7 +546,7 @@ export class MaxRegistrationMenu {
     }
     await this.deps.db.query('DELETE FROM max_menu_sessions WHERE user_id = $1', [user.id]);
     if (result.request) await this.notify(result.request);
-    const confirmation = ['join', 'home', 'open'].includes(form.draft.mdgStatus ?? '')
+    const confirmation = form.mode !== 'campaign' || ['join', 'home', 'open'].includes(form.draft.mdgStatus ?? '')
       ? 'Заявка передана координатору.'
       : 'Участие в кампании сохранено.';
     const campaign = result.campaign && result.number !== null
