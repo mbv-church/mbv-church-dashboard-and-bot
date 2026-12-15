@@ -17,7 +17,7 @@ const INVITE = 'campaign_';
 const FORM = 'form:';
 const LEAD = 'want-lead';
 const STEPS = ['Знакомство', 'Общение', 'Служение', 'Благовестие'];
-const BACK = [button('Назад', 'home')];
+const BACK = [button('Главное меню', 'home')];
 const CLOSED = 'Запись на эту кампанию закрыта.';
 const ASK_GROUP = 'Укажите номер группы или имя её ведущего. Координатор уточнит группу по вашему ответу.';
 type Campaign = Awaited<ReturnType<EventPrograms['openRegistration']>>;
@@ -161,11 +161,17 @@ export class MaxRegistrationMenu {
    * Обрабатываем новые команды отдельно от /start старой анкеты. Служебные QR,
    * ответы на оповещения и кнопки служителей проходят через прежний роутер.
    */
+  async openFromText(context: MenuContext): Promise<boolean> {
+    if (context.update.kind !== 'text' || !maxMenuAllowed(this.audience, context.update.ctx)) return false;
+    if (await this.claim(context)) await this.showMain(context);
+    return true;
+  }
+
   async navigate(context: MenuContext): Promise<boolean> {
     const { update } = context;
     const callback = update.kind === 'callback' && update.data.startsWith(PREFIX);
     const invited = update.kind === 'start' && update.payload?.startsWith(INVITE);
-    const start = update.kind === 'start' && !update.payload;
+    const start = update.kind === 'start' && (!update.payload || update.payload === 'menu');
     const legacy = update.kind === 'callback' &&
       /^(campaign:|campaign-confirm:|reg:|mdg:|age:|church2?:|menu:lead$|menu:ask$)/.test(update.data);
     if (!(callback || invited || start || legacy) || update.ctx.platform !== 'max') return false;
@@ -274,7 +280,7 @@ export class MaxRegistrationMenu {
     }
     const step = /^step:([0-3])$/.exec(command)?.[1];
     if (step !== undefined) {
-      await this.reply(context, 'Шаг ' + (Number(step) + 1) + ' · ' + STEPS[Number(step)] + '\nРаздел готовится.', [[button('Назад', 'steps')]]);
+      await this.reply(context, 'Шаг ' + (Number(step) + 1) + ' · ' + STEPS[Number(step)] + '\nРаздел готовится.', [[button('Назад', 'steps')], BACK]);
       return;
     }
     await this.showMain(context, 'Эта кнопка больше недоступна.');
@@ -283,7 +289,7 @@ export class MaxRegistrationMenu {
   private async begin(context: MenuContext, mode: Mode, open: Campaign): Promise<void> {
     if (!this.submissions) {
       const heading = mode === 'campaign' ? open?.title : mode === 'known' ? 'Записаться в группу' : 'Подобрать группу';
-      await this.reply(context, heading + '\nСейчас доступен предпросмотр.', mode === 'campaign' ? [BACK] : [[button('Назад', 'groups')]]);
+      await this.reply(context, heading + '\nСейчас доступен предпросмотр.', mode === 'campaign' ? [BACK] : [[button('Назад', 'groups')], BACK]);
       return;
     }
 
@@ -342,7 +348,7 @@ export class MaxRegistrationMenu {
     const form = await this.form(context.user.id);
     const separator = payload.indexOf(':');
     if (!form?.active || separator < 0 || payload.slice(0, separator) !== form.step) {
-      await this.reply(context, 'Эта кнопка относится к прежнему шагу. Откройте /menu, чтобы продолжить.');
+      await this.reply(context, 'Эта кнопка относится к прежнему шагу. Вернитесь в главное меню.', [BACK]);
       return;
     }
     const data = payload.slice(separator + 1);
