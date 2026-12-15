@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { signedMaxPhone } from '../src/adapters/max.adapter.js';
+import { createHmac, randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import { Router } from '../src/core/router.js';
@@ -66,7 +67,8 @@ test('запуск молчит, повтор события после пере
   expect(max.sent[0]?.buttons?.flat().map((b) => b.text)).toEqual(['Домашние группы']);
   await tap(router, 'max-menu:groups');
   await tap(router, 'max-menu:match');
-  expect(max.sent.at(-1)?.text).toContain('предпросмотр');
+  expect(formData(CB.consentYes)).toContain('max-menu:form:');
+  await tap(router, 'max-menu:home');
   await tap(router, 'max-menu:steps');
   expect(max.sent.at(-1)?.text).toContain('недоступен');
   await tap(router, 'menu:lead');
@@ -92,8 +94,7 @@ test('вход без команды по ссылке, приветствию �
   }
   expect(max.sent).toHaveLength(4);
   await tap(router, 'max-menu:groups');
-  await tap(router, 'max-menu:known');
-  expect(max.sent.at(-1)?.buttons?.flat().map(b => b.text)).toEqual(['Назад', 'Главное меню']);
+  expect(max.sent.at(-1)?.buttons?.flat().map(b => b.text)).toContain('Главное меню');
   await tap(router, formData('home'));
   expect(formData('groups')).toBe('max-menu:groups');
   await router.handle({ kind: 'text', text: '/whoami', ctx: context() });
@@ -129,12 +130,10 @@ test.each([false, true])('заявка в известную группу, ра�
   const say = (text: string) => router.handle({ kind: 'text', text, ctx: context() });
   await tap(router, 'max-menu:known');
   await tap(router, formData(CB.consentYes));
-  await say('ДГ-42');
+  await router.handle({ kind: 'contact', ctx: context(), phone: '79001234567', isOwn: true, verifiedMaxPhone: true });
   await say('Тестов Тест Тестович');
-  await router.handle({ kind: 'contact', ctx: context(), phone: '79001234567', isOwn: true });
-  await tap(router, formData('church:0'));
   await say('Центр');
-  await tap(router, formData('age:0'));
+  await say('ДГ-42');
   const confirm = formData(CB.confirm);
   expect(telegram.sent).toHaveLength(0);
   await tap(router, confirm);
@@ -145,6 +144,10 @@ test.each([false, true])('заявка в известную группу, ра�
   expect((await db.query('SELECT id FROM event_registrations')).rowCount).toBe(open ? 1 : 0);
   expect((await db.query('SELECT id FROM users WHERE consent_at IS NOT NULL')).rowCount).toBe(1);
   expect(telegram.sent).toHaveLength(1);
+  await tap(router, 'max-menu:home');
+  expect(max.sent.at(-1)?.buttons?.flat().some(b => b.text === 'Моя регистрация')).toBe(open);
+  await tap(router, 'max-menu:match');
+  expect(formData(CB.confirm)).toContain('max-menu:form:');
 });
 
 test('приглашение существующего ведущего даёт один номер без новой заявки, повтор показывает карточку', async () => {
@@ -171,7 +174,7 @@ test('приглашение существующего ведущего даё�
 });
 
 test('две роли ведущего и посещение третьей группы учитываются вместе', async () => {
-  const user = await seedUser(db, { id: '123', platform: 'max' });
+  const user = await seedUser(db, { id: account, platform: 'max' });
   const alias = await seedUser(db, { id: '456', platform: 'telegram' });
   await db.query("INSERT INTO event_user_aliases(alias_user_id,canonical_user_id,linked_by) VALUES ($1,$2,'test')", [alias, user]);
   const groups = await db.query(
@@ -182,7 +185,85 @@ test('две роли ведущего и посещение третьей гр
   );
   const ids = groups.rows.map(row => Number(row.id));
   await db.query('INSERT INTO group_members(group_id,user_id) VALUES ($1,$2)', [ids[2], user]);
+  const router = makeRouter();
+  await tap(router, 'max-menu:groups');
+  expect(max.sent.at(-1)?.buttons?.flat().map(b => b.text)).toContain('Мои группы');
+  await tap(router, 'max-menu:mine');
+  expect(max.sent.at(-1)?.text.match(/Группа №/g)).toHaveLength(3);
+  expect(max.sent.at(-1)?.text).toContain('Посещаю');
   expect(await campaignGroupMembership(db, alias)).toEqual([
     { id: ids[0], role: 'leader' }, { id: ids[1], role: 'leader' }, { id: ids[2], role: 'member' },
   ]);
+});
+
+test('проверяем подпись и владельца контакта MAX', () => {
+  const vcf_info = 'BEGIN:VCARD\r\nTEL;TYPE=cell:79990000000\r\nEND:VCARD\r\n';
+  const hash = createHmac('sha256', 'test').update(vcf_info).digest('hex');
+  const payload = { vcf_info, hash, max_info: { user_id: 42 } };
+  expect(signedMaxPhone('test', 42, payload)).toBe('+79990000000');
+  expect(signedMaxPhone('test', 43, payload)).toBeNull();
+  expect(signedMaxPhone('test', 42, { ...payload, hash: '' })).toBeNull();
+  expect(signedMaxPhone('test', 42, { ...payload, vcf_info: vcf_info.replace('99', '90') })).toBeNull();
+});
+
+test('пилот проходит до конца без заявки, обновления профиля и уведомлений', async () => {
+  const router = makeRouter();
+  const say = (text: string) => router.handle({ kind: 'text', ctx: context(), text });
+  await tap(router, 'max-menu:match');
+  await tap(router, formData(CB.consentYes));
+  await router.handle({ kind: 'contact', ctx: context(), phone: '79001234567', isOwn: true });
+  expect(max.sent.at(-1)?.text).toContain('не подтверждён');
+  await router.handle({ kind: 'contact', ctx: context(), phone: '79001234567', isOwn: true, verifiedMaxPhone: true });
+  await say('Тестов Тест Тестович');
+  await say('Лесная, 15');
+  expect(max.sent.at(-1)?.text).toContain('Лесная, 15');
+  await tap(router, formData(CB.confirm));
+  expect(max.sent.at(-1)?.text).toContain('не отправлена');
+  for (const table of ['requests','event_registrations','max_menu_sessions']) {
+    expect((await db.query('SELECT 1 FROM ' + table)).rowCount).toBe(0);
+  }
+  expect((await db.query('SELECT 1 FROM users WHERE consent_at IS NOT NULL OR phone IS NOT NULL')).rowCount).toBe(0);
+  expect(telegram.sent).toHaveLength(0);
+});
+
+test('прошлый номер скрыт, состав и доступ к адресу проверяются заново', async () => {
+  const id = await seedUser(db, { id: account, platform: 'max' });
+  const router = makeRouter();
+  await db.query('UPDATE users SET registration_no=500 WHERE id=$1', [id]);
+  await tap(router, 'max-menu:home');
+  expect(max.sent.at(-1)?.buttons?.flat().map(b => b.text)).not.toContain('Моя регистрация');
+  await tap(router, 'max-menu:status');
+  expect(max.sent.at(-1)?.text).not.toContain('500');
+  await db.query("INSERT INTO groups(leader,district,direction_id,status,source,leader_user_id,day,address) VALUES ('Иван','Центр',group_direction_id('очно'),'Функционирует','ui',$1,'Пятница','Тестовая 7')", [id]);
+  await tap(router, 'max-menu:groups');
+  expect(max.sent.at(-1)?.buttons?.flat().map(b=>b.text)).toContain('Моя группа');
+  await tap(router, 'max-menu:mine');
+  expect(max.sent.at(-1)?.text).toContain('Тестовая 7');
+  expect(max.sent.at(-1)?.text).toContain('Пятница');
+  await db.query('UPDATE groups SET chamber=true');
+  await tap(router, 'max-menu:mine');
+  expect(max.sent.at(-1)?.text).not.toContain('Тестовая 7');
+  await db.query('UPDATE groups SET chamber=false,leader_user_id=NULL');
+  await tap(router, 'max-menu:mine');
+  expect(max.sent.at(-1)?.text).not.toContain('Тестовая 7');
+});
+
+test('при поиске по номеру нужны подписанный контакт и единственная карточка', async () => {
+  const router = makeRouter();
+  const person = await db.query("INSERT INTO persons(full_name,phone) VALUES ('Тест Тест','8 (900) 123-45-67') RETURNING id");
+  const group = await db.query("INSERT INTO groups(leader,district,direction_id,status,source,address) VALUES ('Ведущий','Центр',group_direction_id('очно'),'Функционирует','ui','Лесная 5') RETURNING id");
+  await db.query('INSERT INTO group_members(group_id,person_id) VALUES ($1,$2)', [group.rows[0].id, person.rows[0].id]);
+  const lookup = async () => {
+    await tap(router, 'max-menu:lookup');
+    await tap(router, formData(CB.consentYes));
+    const contact = { kind: 'contact' as const, phone: '+79001234567', isOwn: true };
+    await router.handle({ ...contact, ctx: context() });
+    expect(max.sent.at(-1)?.text).toContain('не подтверждён');
+    await router.handle({ ...contact, ctx: context(), verifiedMaxPhone: true });
+    return max.sent.at(-1)?.text;
+  };
+  expect(await lookup()).toContain('Лесная 5');
+  await db.query("INSERT INTO persons(full_name,phone) VALUES ('Другой Человек','+79001234567')");
+  expect(await lookup()).not.toContain('Лесная 5');
+  expect((await db.query('SELECT 1 FROM requests')).rowCount).toBe(0);
 });

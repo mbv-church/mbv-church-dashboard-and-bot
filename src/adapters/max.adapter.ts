@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -41,6 +42,17 @@ function actionMenuButtons(menu?: ActionButton[][]): Button[][] | undefined {
   return menu.map((row) => row.map((b) => ({ kind: 'callback' as const, text: b.label, data: ADMIN_CB + b.command })));
 }
 
+// MAX подписывает VCF при нажатии «Поделиться телефоном». Пересланная визитка не доказывает владение номером.
+export function signedMaxPhone(token: string, sender: number | undefined, payload?: {
+  vcf_info?: string | null; hash?: string | null; max_info?: { user_id?: number } | null;
+}): string | null {
+  if (!sender || !payload?.vcf_info || !payload.hash || (payload.max_info?.user_id != null && String(payload.max_info.user_id) !== String(sender))) return null;
+  const expected = createHmac('sha256', token).update(payload.vcf_info).digest();
+  const actual = Buffer.from(payload.hash, /^[a-f0-9]{64}$/i.test(payload.hash) ? 'hex' : 'base64');
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
+  return parseVcfPhone(payload.vcf_info);
+}
+
 export class MaxAdapter implements Platform {
   readonly name = 'max' as const;
   private readonly bot: Bot;
@@ -55,7 +67,7 @@ export class MaxAdapter implements Platform {
    *   platform-api.max.ru; когда MAX починит v2, достаточно поменять MAX_API_URL.
    */
   constructor(
-    token: string,
+    private readonly token: string,
     private readonly log: Logger = defaultLogger,
     apiUrl = 'https://platform-api.max.ru',
   ) {
@@ -106,15 +118,17 @@ export class MaxAdapter implements Platform {
 
       const contact = message.body.attachments?.find((a) => a.type === 'contact');
       if (contact) {
-        const phone = this.extractPhone(ctx.contactInfo?.tel, contact);
+        const verified = signedMaxPhone(this.token, sender?.user_id, contact.payload);
+        const phone = verified ?? this.extractPhone(ctx.contactInfo?.tel, contact);
         if (phone) {
           await this.emit({
             kind: 'contact',
             ctx: updateCtx,
             phone,
             firstName: ctx.contactInfo?.fullName,
-            // Кнопка запроса контакта присылает только собственный номер.
+            // Отдельно проверяем подпись перед поиском карточек по номеру.
             isOwn: true,
+            verifiedMaxPhone: verified !== null,
           });
           return;
         }

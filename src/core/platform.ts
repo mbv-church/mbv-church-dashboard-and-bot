@@ -28,6 +28,7 @@ export type IncomingUpdate =
       lastName?: string;
       /** false, если человек переслал чужой контакт вместо своего. */
       isOwn: boolean;
+      verifiedMaxPhone?: boolean;
     }
   | { kind: 'callback'; ctx: UpdateCtx; data: string; callbackId: string };
 
