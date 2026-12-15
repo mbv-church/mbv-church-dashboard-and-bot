@@ -101,7 +101,7 @@ export class ContactsRepo {
     try {
       await c.query('BEGIN');
       if (kind === 'u') {
-        const { rowCount } = await c.query('SELECT 1 FROM users WHERE id = $1 AND registration_no IS NOT NULL FOR UPDATE', [id]);
+        const { rowCount } = await c.query('SELECT 1 FROM users WHERE id = $1 AND (registration_no IS NOT NULL OR intake_at IS NOT NULL) FOR UPDATE', [id]);
         if (!rowCount) {
           await c.query('ROLLBACK');
           return { ok: false, error: 'not_found', message: 'Человек не найден.' };

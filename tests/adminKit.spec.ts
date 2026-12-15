@@ -5,6 +5,7 @@ import { createDeps, type Deps } from '../src/deps.js';
 import { ADMIN_CB } from '../src/admin/menu.js';
 import { kitPayload } from '../src/core/qr.js';
 import type { IncomingUpdate, PlatformName, Platform, UpdateCtx } from '../src/core/platform.js';
+import { createKitCampaign, enrollForKit } from './helpers/kitCampaign.js';
 import { FakePlatform } from './helpers/fakePlatform.js';
 import { setupTestDb, truncateAll } from './helpers/testDb.js';
 
@@ -12,6 +13,7 @@ let db: Pool;
 let tg: FakePlatform;
 let deps: Deps;
 let router: Router;
+let campaign: string;
 
 const ADMIN = '999';
 const USER = '555';
@@ -31,6 +33,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await truncateAll(db);
+  campaign = (await createKitCampaign(db)).id;
   tg = new FakePlatform('telegram');
   deps = createDeps({
     db,
@@ -53,6 +56,7 @@ async function seedRegistered(no: number, fio = 'Иванов Иван Иван�
      RETURNING id`,
     [platformUserId, fio, no],
   );
+  await enrollForKit(db, campaign, rows[0]!.id, no);
   return rows[0]!.id;
 }
 
@@ -63,7 +67,7 @@ describe('выдача набора служителем', () => {
     await router.handle(text('/kit'));
     await router.handle(text('42'));
 
-    const { rows } = await db.query('SELECT kit_issued_at, kit_issued_by FROM users WHERE id = $1', [userId]);
+    const { rows } = await db.query('SELECT k.issued_at AS kit_issued_at, k.issued_by AS kit_issued_by FROM event_registrations r LEFT JOIN event_kit_issues k ON k.registration_id = r.id WHERE r.user_id = $1', [userId]);
     expect(rows[0]).toMatchObject({ kit_issued_by: ADMIN });
     expect((rows[0] as { kit_issued_at: Date }).kit_issued_at).toBeInstanceOf(Date);
     expect(toAdmin()).toContain('Иванов Иван Иванович');
@@ -77,7 +81,7 @@ describe('выдача набора служителем', () => {
     expect(toAdmin()).toContain('Номер регистрации или ФИО');
 
     await router.handle(text('43'));
-    const { rows } = await db.query('SELECT kit_issued_by FROM users WHERE id = $1', [userId]);
+    const { rows } = await db.query('SELECT k.issued_by AS kit_issued_by FROM event_registrations r LEFT JOIN event_kit_issues k ON k.registration_id = r.id WHERE r.user_id = $1', [userId]);
     expect(rows[0]).toMatchObject({ kit_issued_by: ADMIN });
   });
 
@@ -87,8 +91,21 @@ describe('выдача набора служителем', () => {
     // Служитель навёл камеру на QR: бот открывается ссылкой с payload.
     await router.handle(startWith(kitPayload(7)));
 
-    const { rows } = await db.query('SELECT kit_issued_at FROM users WHERE id = $1', [userId]);
+    const { rows } = await db.query('SELECT k.issued_at AS kit_issued_at FROM event_registrations r LEFT JOIN event_kit_issues k ON k.registration_id = r.id WHERE r.user_id = $1', [userId]);
     expect((rows[0] as { kit_issued_at: Date | null }).kit_issued_at).toBeInstanceOf(Date);
+  });
+
+  test('архивная регистрация закрыта и через QR, и по номеру, и при поиске по имени', async () => {
+    await seedRegistered(27);
+    await db.query('UPDATE event_programs SET archived_at = now()');
+    await router.handle(startWith(kitPayload(27)));
+    await router.handle(text('/kit'));
+    await router.handle(text('27'));
+    await router.handle(text('/kit'));
+    await router.handle(text('Иванов'));
+    expect(toAdmin().match(/закрыта/g)).toHaveLength(3);
+    expect((await db.query('SELECT 1 FROM event_kit_issues')).rowCount).toBe(0);
+    expect(tg.textsTo(USER)).toEqual([]);
   });
 
   test('обычный участник по QR-ссылке набор себе не выдаст', async () => {
@@ -96,7 +113,7 @@ describe('выдача набора служителем', () => {
 
     await router.handle(startWith(kitPayload(7), '777'));
 
-    const { rows } = await db.query('SELECT kit_issued_at FROM users WHERE id = $1', [userId]);
+    const { rows } = await db.query('SELECT k.issued_at AS kit_issued_at FROM event_registrations r LEFT JOIN event_kit_issues k ON k.registration_id = r.id WHERE r.user_id = $1', [userId]);
     expect((rows[0] as { kit_issued_at: Date | null }).kit_issued_at).toBeNull();
   });
 
@@ -123,7 +140,7 @@ describe('выдача набора служителем', () => {
     await router.handle(text('/kit'));
     await router.handle(text('Петров'));
 
-    const { rows } = await db.query('SELECT kit_issued_at FROM users WHERE id = $1', [userId]);
+    const { rows } = await db.query('SELECT k.issued_at AS kit_issued_at FROM event_registrations r LEFT JOIN event_kit_issues k ON k.registration_id = r.id WHERE r.user_id = $1', [userId]);
     expect((rows[0] as { kit_issued_at: Date | null }).kit_issued_at).toBeInstanceOf(Date);
   });
 
@@ -136,7 +153,7 @@ describe('выдача набора служителем', () => {
 
     expect(toAdmin()).toContain('Иванов Иван');
     expect(toAdmin()).toContain('Иванов Пётр');
-    const { rows } = await db.query(`SELECT count(*)::int AS n FROM users WHERE kit_issued_at IS NOT NULL`);
+    const { rows } = await db.query(`SELECT count(*)::int AS n FROM event_kit_issues WHERE undone_at IS NULL`);
     expect(rows[0]).toMatchObject({ n: 0 });
   });
 });

@@ -38,8 +38,8 @@ const issuedByText = (by: string | null): string => by ?? '';
  * Окно «Наборов выдано» из «Команды → Кампания»: все, кому выдан набор. Здесь только сверка и исправление ошибки:
  * новую выдачу отмечают на «Стойке регистрации» или в боте. Отмена — кнопка, которой нет у «Только чтение».
  */
-export function KitsIssuedModal({ onClose }: { onClose: () => void }) {
-  const query = useKitsIssued();
+export function KitsIssuedModal({ onClose, campaign }: { onClose: () => void; campaign?: string }) {
+  const query = useKitsIssued(campaign);
   const undo = useKitAction('undo');
   const canChange = useCanChange();
   const [text, setText] = useState('');
@@ -61,7 +61,7 @@ export function KitsIssuedModal({ onClose }: { onClose: () => void }) {
 
   const cancel = (p: KitPerson) => {
     setFailed(null);
-    undo.mutate(p.userId, {
+    undo.mutate(p.campaign ? { userId: p.userId, registrationNo: p.registrationNo } : p.userId, {
       onError: (error) => setFailed(serverText(error, { network: ru.kits.network, fallback: ru.kits.fallback })),
     });
   };
@@ -118,7 +118,7 @@ export function KitsIssuedModal({ onClose }: { onClose: () => void }) {
                 </thead>
                 <tbody>
                   {shown.map((p) => (
-                    <tr key={p.userId}>
+                    <tr key={p.registrationNo}>
                       <td className="num">{p.registrationNo}</td>
                       <td>{p.fio}</td>
                       <td className="num">{formatPhone(p.phone) || t.noPhone}</td>

@@ -4,6 +4,7 @@ import { AuditRepo } from '../src/db/repos/audit.repo.js';
 import { UsersRepo } from '../src/db/repos/users.repo.js';
 import { kitPayload } from '../src/core/qr.js';
 import { createKits, kitSearchWords, parseKitCode } from '../src/home-groups/kits.js';
+import { createKitCampaign, enrollForKit } from './helpers/kitCampaign.js';
 import { setupTestDb, truncateAll } from './helpers/testDb.js';
 
 describe('разбор того, что прочитал сканер', () => {
@@ -48,17 +49,26 @@ describe('слова запроса для поиска по ФИО', () => {
 
 describe('выдача наборов', () => {
   let db: Pool;
+  let campaign: string;
   beforeAll(async () => { db = await setupTestDb(); });
   afterAll(async () => { await db.end(); });
-  beforeEach(async () => { await truncateAll(db); });
+  beforeEach(async () => { await truncateAll(db); campaign = (await createKitCampaign(db)).id; });
 
-  const kits = () => createKits({ users: new UsersRepo(db), audit: new AuditRepo(db), timeZone: 'Europe/Moscow' });
-  const register = (fio: string) => new UsersRepo(db).createManual({ fio, phone: '+79110001122', platform: 'telegram', byAdminId: 'x' });
+  const kits = () => createKits({ db, users: new UsersRepo(db), audit: new AuditRepo(db), timeZone: 'Europe/Moscow' });
+  const register = async (fio: string, phone?: string | null) => {
+    const u = await new UsersRepo(db).createManual({ fio, phone: phone === null ? undefined : phone ?? '+79110001122', platform: 'telegram', byAdminId: 'x' });
+    await enrollForKit(db, campaign, u.id, u.registration_no!);
+    return u;
+  };
+  const selection = (u: { id: number; registration_no: number | null }) => ({ userId: u.id, registrationNo: u.registration_no });
+  const seedIssued = async (u: { id: number; registration_no: number | null }, actor: string) => {
+    expect(await kits().issue(selection(u), actor)).toMatchObject({ ok: true, changed: true });
+  };
 
   test('по QR находится участник с телефоном, набор ещё не выдан', async () => {
     const u = await register('Иван Петров');
     const out = await kits().find({ code: `Регистрация №${u.registration_no}` });
-    expect(out).toEqual({
+    expect(out).toMatchObject({
       ok: true,
       person: { userId: u.id, registrationNo: u.registration_no, fio: 'Иван Петров', phone: '+7 911 000-11-22', issuedAt: null, issuedBy: null },
     });
@@ -72,9 +82,9 @@ describe('выдача наборов', () => {
 
   test('выдача ставит дату и автора, повторная не перетирает первую', async () => {
     const u = await register('Иван Петров');
-    const first = await kits().issue({ userId: u.id }, 'p_ivanova');
+    const first = await kits().issue(selection(u), 'p_ivanova');
     expect(first).toMatchObject({ ok: true, changed: true, person: { issuedBy: 'p_ivanova', issuedAt: expect.any(String) } });
-    const again = await kits().issue({ userId: u.id }, 'p_sidorov');
+    const again = await kits().issue(selection(u), 'p_sidorov');
     expect(again).toMatchObject({ ok: true, changed: false, person: { issuedBy: 'p_ivanova' } });
     if (!first.ok || !again.ok) throw new Error('выдача не прошла');
     expect(again.person.issuedAt).toBe(first.person.issuedAt);
@@ -82,20 +92,21 @@ describe('выдача наборов', () => {
 
   test('отмена снимает отметку; в журнале только номер регистрации, без имени и телефона', async () => {
     const u = await register('Иван Петров');
-    await kits().issue({ userId: u.id }, 'p_ivanova');
-    expect(await kits().undo({ userId: u.id }, 'p_ivanova')).toMatchObject({ ok: true, changed: true, person: { issuedAt: null, issuedBy: null } });
-    expect(await kits().undo({ userId: u.id }, 'p_ivanova')).toMatchObject({ ok: true, changed: false });
-    const { rows } = await db.query("SELECT actor, action, after::text AS after FROM audit_log WHERE action LIKE 'kit.%' ORDER BY id");
-    expect(rows.map((r) => [r.actor, r.action, JSON.parse(r.after)])).toEqual([
-      ['p_ivanova', 'kit.issue', { registrationNo: u.registration_no }],
-      ['p_ivanova', 'kit.undo', { registrationNo: u.registration_no }],
+    await kits().issue(selection(u), 'p_ivanova');
+    expect(await kits().undo(selection(u), 'p_ivanova')).toMatchObject({ ok: true, changed: true, person: { issuedAt: null, issuedBy: null } });
+    expect(await kits().undo(selection(u), 'p_ivanova')).toMatchObject({ ok: true, changed: false });
+    const { rows } = await db.query('SELECT issued_by, undone_by FROM event_kit_issues');
+    expect(rows).toEqual([{ issued_by: 'p_ivanova', undone_by: 'p_ivanova' }]);
+    const audit = await db.query("SELECT actor, action, after FROM audit_log WHERE action LIKE 'kit.%' ORDER BY id");
+    expect(audit.rows).toEqual([
+      { actor: 'p_ivanova', action: 'kit.issue', after: { registrationNo: u.registration_no } },
+      { actor: 'p_ivanova', action: 'kit.undo', after: { registrationNo: u.registration_no } },
     ]);
-    expect(rows.map((r) => r.after).join()).not.toMatch(/Иван|911/);
   });
 
   test('выданное через бота видно как «бот», а не id служителя', async () => {
     const u = await register('Иван Петров');
-    await new UsersRepo(db).markKitIssued(u.id, '27637540');
+    await seedIssued(u, '27637540');
     expect(await kits().find({ code: String(u.registration_no) })).toMatchObject({ person: { issuedBy: 'бот' } });
   });
 
@@ -108,10 +119,10 @@ describe('выдача наборов', () => {
   test('поиск по ФИО: слова в любом порядке, «ё» не мешает, телефон только хвостом, видно, выдан ли набор', async () => {
     const a = await register('Иван Королёв');
     await register('Ивана Петрова');
-    await new UsersRepo(db).createManual({ fio: 'Анна Королева', platform: 'telegram', byAdminId: 'x' });
-    await kits().issue({ userId: a.id }, 'p');
+    await register('Анна Королева', null);
+    await kits().issue(selection(a), 'p');
     const out = await kits().search({ query: 'королев иван' });
-    expect(out).toEqual({
+    expect(out).toMatchObject({
       ok: true, more: false,
       items: [{ userId: a.id, registrationNo: a.registration_no, fio: 'Иван Королёв', phoneTail: '1122', issuedAt: expect.any(String) }],
     });
@@ -142,10 +153,10 @@ describe('выдача наборов', () => {
     const a = await register('Анна');
     const b = await register('Борис');
     await register('Вера');
-    await kits().issue({ userId: a.id }, 'p');
-    await kits().issue({ userId: b.id }, 'p');
+    await kits().issue(selection(a), 'p');
+    await kits().issue(selection(b), 'p');
     // Выдача позавчера: в «всего» входит, в «сегодня» — нет.
-    await db.query("UPDATE users SET kit_issued_at = now() - interval '2 days' WHERE id = $1", [a.id]);
+    await db.query("UPDATE event_kit_issues k SET issued_at = now() - interval '2 days' FROM event_registrations r WHERE r.id = k.registration_id AND r.user_id = $1", [a.id]);
     const view = await kits().view();
     expect(view).toMatchObject({ registered: 3, issued: 2, issuedToday: 1 });
     expect(view.recent.map((p) => p.fio)).toEqual(['Борис', 'Анна']);
@@ -156,19 +167,48 @@ describe('выдача наборов', () => {
     const b = await register('Борис');
     await register('Вера');
     await db.query("INSERT INTO users (platform, platform_user_id, chat_id, full_name) VALUES ('telegram', '777', '777', 'Без номера')");
-    await kits().issue({ userId: a.id }, 'p_ivanova');
-    await new UsersRepo(db).markKitIssued(b.id, '27637540');
-    await db.query("UPDATE users SET kit_issued_at = now() - interval '2 days' WHERE id = $1", [a.id]);
-    const out = await kits().issued();
+    await kits().issue(selection(a), 'p_ivanova');
+    await seedIssued(b, '27637540');
+    await db.query("UPDATE event_kit_issues k SET issued_at = now() - interval '2 days' FROM event_registrations r WHERE r.id = k.registration_id AND r.user_id = $1", [a.id]);
+    const out = await kits().issued(campaign);
     expect(out.items.map((p) => [p.fio, p.issuedBy])).toEqual([['Борис', 'бот'], ['Анна', 'p_ivanova']]);
     expect(out.items[0]).toMatchObject({ registrationNo: b.registration_no, phone: '+7 911 000-11-22', issuedAt: expect.any(String) });
+  });
+
+  test('окно выдачи включает последний день, затем закрывается, история доступна', async () => {
+    const u = await register('Участник');
+    await db.query("UPDATE event_programs SET start_date = (now() AT TIME ZONE 'Europe/Moscow')::date, duration_days = 1, registration_close = registration_open");
+    await seedIssued(u, 'стойка');
+    await kits().undo(selection(u), 'стойка');
+    await db.query('UPDATE event_programs SET start_date = start_date - 1, registration_open = registration_open - 1, registration_close = registration_close - 1');
+    expect(await kits().issue(selection(u), 'стойка')).toMatchObject({ ok: false, message: expect.stringContaining('закрыта') });
+    expect(await kits().issue({ userId: u.id }, 'стойка')).toMatchObject({ ok: false });
+    expect(await kits().find({ code: String(u.registration_no) })).toMatchObject({ person: { issuanceOpen: false } });
+    await db.query('UPDATE event_programs SET start_date = start_date + 2, registration_open = registration_open + 2, registration_close = registration_close + 2');
+    expect(await kits().issue(selection(u), 'стойка')).toMatchObject({ ok: false });
+  });
+
+  test('выбор кампании фильтрует все итоги и поиск; регистрация карточки человека доступна по номеру', async () => {
+    const u = await register('Участник первого потока');
+    await seedIssued(u, 'стойка');
+    await db.query('UPDATE event_programs SET archived_at = now() WHERE id = $1', [campaign]);
+    const next = (await createKitCampaign(db)).id;
+    const person = await db.query("INSERT INTO persons(full_name) VALUES ('Участник второго потока') RETURNING id");
+    await db.query("INSERT INTO event_registrations(program_id,person_id,registration_no,source) VALUES ($1,$2,900,'manual')", [next, person.rows[0].id]);
+    const saved = await kits().issue({ userId: person.rows[0].id, registrationNo: 900 }, 'стойка');
+    expect(saved).toMatchObject({ ok: true, changed: true });
+    const view = await kits().view(next);
+    expect(view).toMatchObject({ registered: 1, issued: 1, recent: [{ registrationNo: 900 }] });
+    expect((await kits().issued(next)).items.map(r => r.registrationNo)).toEqual([900]);
+    expect((await kits().issued(campaign)).items.map(r => r.registrationNo)).toEqual([u.registration_no]);
+    expect(await kits().search({ query: 'участник', campaignId: next })).toMatchObject({ items: [{ registrationNo: 900 }] });
   });
 
   test('список выданных не обрезается лимитом «последних»: пятнадцать и больше', async () => {
     for (let i = 0; i < 17; i++) {
       const u = await register(`Участник ${i}`);
-      await kits().issue({ userId: u.id }, 'p');
+      await kits().issue(selection(u), 'p');
     }
-    expect((await kits().issued()).items).toHaveLength(17);
+    expect((await kits().issued(campaign)).items).toHaveLength(17);
   });
 });

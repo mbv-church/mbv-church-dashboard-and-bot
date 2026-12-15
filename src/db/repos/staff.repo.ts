@@ -178,7 +178,7 @@ export class StaffRepo {
   /** Есть ли такой человек в «Людях»: регистрация или действующая карточка. */
   async personExists(ref: NonNullable<StaffPersonRef>): Promise<boolean> {
     const { rowCount } = 'userId' in ref
-      ? await this.db.query('SELECT 1 FROM users WHERE id = $1 AND registration_no IS NOT NULL', [ref.userId])
+      ? await this.db.query('SELECT 1 FROM users WHERE id = $1 AND (registration_no IS NOT NULL OR intake_at IS NOT NULL)', [ref.userId])
       : await this.db.query('SELECT 1 FROM persons WHERE id = $1 AND archived_at IS NULL', [ref.personId]);
     return (rowCount ?? 0) > 0;
   }

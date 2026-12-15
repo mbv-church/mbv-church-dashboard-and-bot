@@ -270,7 +270,7 @@ function originalFields(r: DashboardRequest): OriginalField[] {
     ['Возраст', nonBlank(raw.age)],
     ['Район и метро (как написал)', nonBlank(raw.place)],
     ['Церковь', nonBlank(r.church)],
-    ['Ответ про малую группу', r.mdg_status ? (MDG_LABELS[r.mdg_status] ?? null) : null],
+    ['Ответ про малую группу', r.intake_intent === 'lead' ? 'Хочу стать ведущим' : r.mdg_status ? (MDG_LABELS[r.mdg_status] ?? null) : null],
     ['Кто ведущий', nonBlank(r.leader_name)],
     ['Удобные дни и время', nonBlank(raw.schedule)],
     ['Улица и дом', nonBlank(raw.address)],
@@ -880,10 +880,11 @@ export function buildViewsWithPlan(
   // (заявки из таблицы) человек «хочет открыть группу», то есть готов вести: он в стороне ведущих.
   const openLeads = input.requests.filter((r) => r.type === 'lead_group' && r.status !== DONE && r.status !== CANCELLED);
   const homeRequests = openLeads.filter((r) => r.mdg_status === 'home');
-  const leaderRequests = openLeads.filter((r) => r.mdg_status !== 'home');
+  const leaderRequests = openLeads.filter((r) => r.mdg_status !== 'home' && r.intake_intent !== 'open');
   const samePerson = (a: DashboardRequest, b: DashboardRequest): boolean =>
     (a.user_id !== null && a.user_id === b.user_id) || (a.person_id != null && a.person_id === b.person_id);
   const pairsOf = (r: DashboardRequest): Pairs => {
+    if (r.intake_intent === 'open') return { side: 'homes', total: 0, items: [] };
     const isHome = r.mdg_status === 'home';
     const scored = (isHome ? leaderRequests : homeRequests)
       .filter((x) => x.id !== r.id && !samePerson(x, r))
@@ -943,7 +944,8 @@ export function buildViewsWithPlan(
     contactsHidden: false,
     type: r.type as OtherItem['type'],
     // «Открыть группу» и «дать дом» — один тип заявки; подпись уточняем по ответу анкеты.
-    typeLabel: r.type === 'lead_group' && r.mdg_status === 'home' ? 'Даёт дом для группы'
+    typeLabel: r.intake_intent === 'lead' ? 'Хочет стать ведущим'
+      : r.type === 'lead_group' && r.mdg_status === 'home' ? 'Даёт дом для группы'
       : r.type === 'lead_group' && r.mdg_status === 'open' ? 'Хочет открыть группу'
       : TYPE_LABEL[r.type as OtherItem['type']] ?? 'Обращение',
     offer: r.type === 'lead_group' && (r.mdg_status === 'open' || r.mdg_status === 'home') ? r.mdg_status : null,

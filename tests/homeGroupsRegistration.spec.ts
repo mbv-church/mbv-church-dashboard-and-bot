@@ -1,3 +1,4 @@
+import { EventRegistrations } from '../src/home-groups/events/registrations.js';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { AuditRepo } from '../src/db/repos/audit.repo.js';
@@ -6,7 +7,9 @@ import { UsersRepo } from '../src/db/repos/users.repo.js';
 import { createRegistrar } from '../src/home-groups/registration.js';
 import { createRecordCreator } from '../src/home-groups/create.js';
 import { GroupsRepo } from '../src/db/repos/groups.repo.js';
-import { setupTestDb, truncateAll } from './helpers/testDb.js';
+import { randomUUID } from 'node:crypto';
+import { createKitCampaign } from './helpers/kitCampaign.js';
+import { seedUser, setupTestDb, truncateAll } from './helpers/testDb.js';
 
 let db: Pool;
 beforeAll(async () => { db = await setupTestDb(); });
@@ -133,4 +136,70 @@ describe('заявка из «+ Создать» уведомляет служи
     expect(out.ok).toBe(false);
     expect(notified).toHaveLength(0);
   });
+});
+
+describe('круглогодичная стойка', () => {
+  const desk = () => createRegistrar({
+    db, users: new UsersRepo(db), requests: new RequestsRepo(db), audit: new AuditRepo(db),
+    notify: async (r) => { notified.push(r); },
+  });
+  const fields = { fio: 'Тестовый Участник', phone: '+79000009999', mdgStatus: 'join' };
+
+  test('повтор после ошибки сети не создаёт второго человека, заявки и уведомления', async () => {
+    const body = { fields: { ...fields, submissionKey: randomUUID() } };
+    const results = await Promise.all([desk().register(body, 'desk'), desk().register(body, 'desk')]);
+    expect(results[0]).toEqual(results[1]);
+    expect(results[0]).toEqual({ ok: true, id: expect.any(Number) });
+    expect(notified).toHaveLength(1);
+    expect((await db.query('SELECT intake_intent, event_program_id FROM requests')).rows)
+      .toEqual([{ intake_intent: 'join', event_program_id: null }]);
+    expect(await new UsersRepo(db).listRegistered()).toMatchObject([{ full_name: fields.fio, registration_no: null }]);
+    expect((await db.query('SELECT id FROM event_registrations')).rowCount).toBe(0);
+    expect((await db.query("SELECT id FROM audit_log WHERE action = 'registration.create'")).rowCount).toBe(1);
+  });
+
+  test('при смене условий требуется повторное подтверждение, разные намерения сохраняются с единым номером', async () => {
+    const campaign = await createKitCampaign(db);
+    const first = { ...fields, submissionKey: randomUUID() };
+    expect(await desk().register({ fields: first }, 'desk')).toMatchObject({ ok: false, error: 'conflict' });
+    expect((await db.query('SELECT id FROM users')).rowCount).toBe(0);
+    const joined = await desk().register({ fields: { ...first, campaignId: campaign.id } }, 'desk');
+    const lead = await desk().register({ fields: {
+      ...fields, mdgStatus: 'facilitate', campaignId: campaign.id, submissionKey: randomUUID(),
+    } }, 'desk');
+    expect(joined).toMatchObject({ ok: true, registrationNo: expect.any(Number), campaign: { id: campaign.id } });
+    expect(lead).toEqual(joined);
+    expect((await db.query('SELECT intake_intent FROM requests WHERE event_program_id = $1 ORDER BY id', [campaign.id])).rows)
+      .toEqual([{ intake_intent: 'join' }, { intake_intent: 'lead' }]);
+    expect((await db.query('SELECT id FROM event_registrations')).rowCount).toBe(1);
+    expect(notified).toHaveLength(2);
+  });
+
+  test('карточка человека сохраняет свой идентификатор, а одноимённый номер пользователя не раскрывает его данные', async () => {
+    const campaign = await createKitCampaign(db);
+    const unrelated = await seedUser(db, { id: '99', church: 'Другая церковь' });
+    await db.query('INSERT INTO persons (id, full_name, phone) VALUES ($1,$2,$3)', [unrelated, fields.fio, fields.phone]);
+    const out = await desk().register({ fields: { ...fields, campaignId: campaign.id, submissionKey: randomUUID() } }, 'desk');
+    if (!out.ok || !out.registrationNo) throw new Error('нет номера');
+    expect((await db.query('SELECT person_id, user_id FROM requests')).rows).toEqual([{ person_id: unrelated, user_id: null }]);
+    expect(await desk().card(out.id, out.registrationNo)).toMatchObject({ fullName: fields.fio, church: null });
+    expect((await db.query('SELECT id FROM users')).rowCount).toBe(1);
+    expect(await desk().register({ fields: { ...fields, fio: 'Другой человек', campaignId: campaign.id } }, 'desk'))
+      .toMatchObject({ ok: false, error: 'conflict' });
+  });
+});
+
+test('ручная заявка из портала даёт одно участие при нескольких обращениях', async () => {
+  const campaign = await createKitCampaign(db);
+  const service = new EventRegistrations(db);
+  const person = { fio: 'Тестовая Анна', phone: '+79001234567', status: 'Новая' as const };
+  await service.dashboardRequest({ ...person, type: 'join_group' });
+  await service.dashboardRequest({ ...person, type: 'lead_group' });
+  await service.dashboardRequest({ ...person, type: 'question' });
+  const result = await db.query(
+    'SELECT event_registration_id FROM requests WHERE event_program_id=$1', [campaign.id],
+  );
+  expect(result.rowCount).toBe(2);
+  expect(new Set(result.rows.map(row => row.event_registration_id)).size).toBe(1);
+  expect((await db.query('SELECT id FROM event_registrations')).rowCount).toBe(1);
 });

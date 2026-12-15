@@ -1,3 +1,4 @@
+import { EventRegistrations } from '../home-groups/events/registrations.js';
 import { CoordinatorsRepo } from '../db/repos/coordinators.repo.js';
 import { GroupsRepo } from '../db/repos/groups.repo.js';
 import { RequestsRepo } from '../db/repos/requests.repo.js';
@@ -88,7 +89,7 @@ async function main(): Promise<void> {
     // и импорт выгрузки такие строки не затирает.
     createGroup: async (input) => (await groups.create(input as never, 'ui')).id,
     createRequest: async (input) => {
-      const id = await requests.createFromDashboard(input as never);
+      const id = await new EventRegistrations(db).dashboardRequest(input as never);
       // Заявка из «Добавить» — тот же повод уведомить служителя, что и заявка из
       // чата с ботом (см. notifySafely выше): иначе её видно только зайдя в дашборд.
       const created = await requests.findById(id);

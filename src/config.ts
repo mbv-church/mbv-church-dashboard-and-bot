@@ -25,6 +25,8 @@ const schema = z.object({
 
   BOT_TOKEN_TELEGRAM: z.string().default(''),
   BOT_TOKEN_MAX: z.string().default(''),
+  MAX_REGISTRATION_MENU: z.string().default('off'),
+  MAX_REGISTRATION_MENU_SUBMISSIONS: z.string().default('false').transform((v) => v.trim() === 'true'),
   // Адрес API MAX. Значение по умолчанию — рабочий хост; см. комментарий в max.adapter.ts.
   MAX_API_URL: z.string().url().default('https://platform-api.max.ru'),
   // Куда отправлять служителя за статистикой, заявками и заведением групп.

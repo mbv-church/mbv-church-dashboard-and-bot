@@ -15,7 +15,7 @@ export type RelativeOutcome = { ok: true } | { ok: false; error: 'not_found' | '
 async function personExists(c: PoolClient, key: string): Promise<boolean> {
   const id = Number(key.slice(1));
   const sql = key[0] === 'u'
-    ? 'SELECT 1 FROM users WHERE id = $1 AND registration_no IS NOT NULL'
+    ? 'SELECT 1 FROM users WHERE id = $1 AND (registration_no IS NOT NULL OR intake_at IS NOT NULL)'
     : key[0] === 'p'
       ? 'SELECT 1 FROM persons WHERE id = $1 AND archived_at IS NULL'
       : 'SELECT 1 FROM requests WHERE id = $1 AND archived_at IS NULL AND user_id IS NULL AND person_id IS NULL';

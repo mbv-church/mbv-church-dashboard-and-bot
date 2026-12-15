@@ -107,7 +107,7 @@ export class MembersRepo {
   /** Человек из справочника существует и может быть в составе: участник кампании, человек из заявки без регистрации или карточка. */
   private async personExists(c: Pool | import('pg').PoolClient, ref: PersonRef): Promise<boolean> {
     const sql = ref.kind === 'u'
-      ? 'SELECT 1 FROM users WHERE id = $1 AND registration_no IS NOT NULL'
+      ? 'SELECT 1 FROM users WHERE id = $1 AND (registration_no IS NOT NULL OR intake_at IS NOT NULL)'
       : ref.kind === 'r'
         ? `SELECT 1 FROM requests WHERE id = $1 AND type = 'join_group' AND user_id IS NULL AND archived_at IS NULL`
         : 'SELECT 1 FROM persons WHERE id = $1 AND archived_at IS NULL';

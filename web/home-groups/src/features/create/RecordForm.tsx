@@ -1,4 +1,6 @@
+import { requestId } from '../../shared/uuid';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import type { IntakeCampaign } from '@contracts';
 import { ru } from '../../shared/i18n/ru';
 import { splitList, toggleInList } from '../../shared/multiValue';
 import { Button } from '../../shared/ui';
@@ -13,6 +15,7 @@ export interface CreatedRecord {
   id: number;
   registrationNo?: number;
   eventRegistration?: boolean;
+  campaign?: IntakeCampaign;
 }
 
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -43,7 +46,8 @@ interface RecordFormProps {
 export function RecordForm({ spec, path, submitLabel, busyLabel, onClose, onCreated, onBusyChange, footnote }: RecordFormProps) {
   const uid = useId();
   const { submit, busy } = useCreateRecord(path);
-  const [hidden] = useState(spec.hidden);
+  const [initialHidden] = useState(spec.hidden);
+  const [submissionKey] = useState(() => path === 'people/create' ? requestId() : undefined);
   const [values, setValues] = useState<Record<string, string>>(spec.initial);
   const [problems, setProblems] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
@@ -82,7 +86,8 @@ export function RecordForm({ spec, path, submitLabel, busyLabel, onClose, onCrea
       refs.current[first.name]?.focus();
       return;
     }
-    const fields: Record<string, string> = { ...hidden };
+    const fields: Record<string, string> = { ...(path === 'people/create' ? spec.hidden : initialHidden) };
+    if (submissionKey) fields.submissionKey = submissionKey;
     for (const f of all) {
       const v = (values[f.name] ?? '').trim();
       if (v) {
@@ -94,7 +99,7 @@ export function RecordForm({ spec, path, submitLabel, busyLabel, onClose, onCrea
     const result = await submit(fields);
     // Окно могли закрыть, пока шёл запрос: запись всё равно создана, подтверждение показывает родитель.
     if (result === null) return;
-    if (result.ok) onCreated({ id: result.id, registrationNo: result.registrationNo, eventRegistration: result.eventRegistration });
+    if (result.ok) onCreated(result);
     else setServerError(result.message);
   }
 

@@ -91,6 +91,12 @@
   display: flex;
   gap: 8px;
 }
+.campaignSelect {
+  display: block;
+  margin-top: 5px;
+  width: 100%;
+}
+.campaignSelect,
 .searchInput {
   flex: 1;
   min-width: 0;

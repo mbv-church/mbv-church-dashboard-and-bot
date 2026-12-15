@@ -48,6 +48,33 @@ describe('«Наборы»: вкладка и счётчики', () => {
     expect(value('Ещё не выдано')).toBe('44');
   });
 
+  test('чужой номер нельзя выдать, смена кампании обновляет список и убирает карточку', async () => {
+    const campaigns = [{ id: 'now', label: 'Весна' }, { id: 'old', label: 'Осень' }];
+    const old = person({ campaignId: 'old', campaign: 'Осень', issuanceOpen: false });
+    const fetchMock = stubFetchWithFixtures({
+      me: () => json({ role: 'admin' }),
+      kits: () => json(view({ campaigns, campaignId: 'now' })),
+      'kits?campaign=old': () => json(view({ campaigns, campaignId: 'old', issued: 1, registered: 2, recent: [] })),
+      'kits/find': () => json({ ok: true, person: old }),
+      'kits/issued?campaign=old': () => json({ items: [{ ...old, issuedAt: '2026-10-22T09:05:00Z' }] }),
+    });
+    renderAt(<App />, '/registration?view=kits');
+    const user = userEvent.setup();
+    await search(user, '1042');
+    await screen.findByText(/Номер относится к другой кампании/);
+    expect(screen.queryByRole('button', { name: 'Выдать набор' })).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Кампания' }), 'old');
+    await waitFor(() => expect(screen.getByText('Выдано всего').nextElementSibling).toHaveTextContent('1 / 2'));
+    expect(screen.queryByRole('region', { name: 'Участник' })).not.toBeInTheDocument();
+    await search(user, '1042');
+    await screen.findByText('Выдача наборов закрыта.');
+    expect(screen.queryByRole('button', { name: 'Выдать набор' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Все выданные наборы' }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText('Иван Петров');
+    expect(posts(fetchMock).map((p) => p.path)).toEqual(['kits/find', 'kits/find']);
+  });
+
   test('найденный участник прокручивается в видимую часть экрана: на телефоне он ниже края', async () => {
     const scrolled: { el: Element; opts: unknown }[] = [];
     Element.prototype.scrollIntoView = function (this: Element, opts?: unknown) { scrolled.push({ el: this, opts }); };

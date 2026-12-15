@@ -1295,17 +1295,26 @@ export interface CreateRecordOk {
  * Регистрация участника (поля — как у формы регистрации старого дашборда: fio, phone, church, mdgStatus,
  * leaderName, location, age, preferredContact, comment). Номер регистрации нужен для карточки и QR.
  */
+export interface IntakeCampaign {
+  id: string;
+  title: string;
+  lastDay: string;
+}
+
 export interface CreateRegistrationOk {
+  campaign?: IntakeCampaign;
+
   eventRegistration?: boolean;
   ok: true;
   /** id участника: по нему открываются `/api/v1/people/:id/card` и `/qr`. */
   id: number;
-  registrationNo: number;
+  registrationNo?: number;
 }
 
 /** Справочники для форм: серверные списки, чтобы интерфейс не держал свою копию. */
 export interface FormMeta {
   campaignRegistrationId?: string | null;
+  intakeCampaign?: IntakeCampaign | null;
   districts: string[];
   /** Направления групп из справочника («Настройки → Направления»): основное, подростковое, молодёжное служение, филиалы. */
   groupDirections: string[];
@@ -1586,6 +1595,8 @@ export interface PeopleView {
 
 /** Участник на экране «Наборы»: кого нашёл QR или номер регистрации. */
 export interface KitPerson {
+  campaignId?: string;
+  issuanceOpen?: boolean;
   campaign?: string;
   userId: number;
   registrationNo: number;
@@ -1599,6 +1610,8 @@ export interface KitPerson {
 
 /** `GET /api/v1/kits`: сколько наборов выдано и последние выдачи (с них же отменяют ошибку). */
 export interface KitsView {
+  campaignId?: string;
+  campaigns?: { id: string; label: string }[];
   generatedAt: string;
   /** Зарегистрированных с номером: столько наборов нужно всего. */
   registered: number;

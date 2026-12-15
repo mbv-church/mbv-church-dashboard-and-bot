@@ -1,3 +1,4 @@
+import { createKitCampaign } from './helpers/kitCampaign.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Pool } from 'pg';
 import { TelegramAdapter } from '../src/adapters/telegram.adapter.js';
@@ -234,20 +235,21 @@ describe('сквозной прогон через настоящий Telegram-�
   });
 
   test('QR-ссылка выдаёт набор, когда её открывает служитель', async () => {
+    const campaign = await createKitCampaign(db);
     api.push(
-      tgUpdate.command(1, USER, '/start'),
+      tgUpdate.callback(1, USER, 'campaign:' + campaign.id),
       tgUpdate.callback(2, USER, CB.consentYes),
       tgUpdate.command(3, USER, 'Иванов Иван Иванович'),
       tgUpdate.contact(4, USER, '+79001234567'),
       tgUpdate.callback(5, USER, 'church:0'),
       tgUpdate.callback(6, USER, CB.mdgLeader),
-      tgUpdate.callback(7, USER, CB.confirm),
+      tgUpdate.callback(7, USER, 'campaign-confirm:' + campaign.id),
     );
     await waitProcessed(7);
 
     // Номер теперь случайный: узнаём его из базы, а не подставляем заранее.
     const before = await db.query<{ registration_no: number }>(
-      'SELECT registration_no FROM users WHERE platform_user_id = $1', [String(USER)],
+      'SELECT r.registration_no FROM event_registrations r JOIN users u ON u.id=r.user_id WHERE u.platform_user_id = $1', [String(USER)],
     );
     const no = before.rows[0]!.registration_no;
 
@@ -255,7 +257,7 @@ describe('сквозной прогон через настоящий Telegram-�
     api.push(tgUpdate.command(8, 999, `/start kit_${no}`));
     await waitProcessed(8);
 
-    const { rows } = await db.query('SELECT kit_issued_at FROM users WHERE registration_no = $1', [no]);
+    const { rows } = await db.query('SELECT k.issued_at AS kit_issued_at FROM event_kit_issues k JOIN event_registrations r ON r.id=k.registration_id WHERE r.registration_no = $1', [no]);
     expect((rows[0] as { kit_issued_at: Date | null }).kit_issued_at).toBeInstanceOf(Date);
   });
 });

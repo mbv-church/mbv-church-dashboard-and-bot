@@ -71,6 +71,9 @@ function toPerson(row: KitRow | EventKitRow): KitPerson {
   const phone = row.phone?.trim() ? formatPhone(row.phone.trim()) : '';
   return {
     userId: row.id,
+    ...('campaign_id' in row
+      ? { campaignId: row.campaign_id, issuanceOpen: row.issuance_open }
+      : { campaignId: 'legacy', issuanceOpen: false }),
     ...(eventKitCampaign(row) ? { campaign: eventKitCampaign(row) } : {}),
     registrationNo: row.registration_no,
     fio: row.full_name?.trim() || 'Без имени',
@@ -84,17 +87,24 @@ function toPerson(row: KitRow | EventKitRow): KitPerson {
 const RECENT = 15;
 
 /**
- * Выдача наборов участникам кампании «40 дней» со сканера на телефоне координатора. Та же отметка
- * `users.kit_issued_at`, что ставит бот, когда служитель сканирует QR камерой Telegram: выдача через бота
- * и через интерфейс видна в обоих местах, а повторно выдать не даст условие в базе.
+ * Стойка и бот используют один журнал выдач по номерам регистрации кампании.
+ * Исторические записи прежней системы доступны для сверки.
  */
 export function createKits(deps: {
-  users: Pick<UsersRepo, 'kitByRegistrationNo' | 'kitById' | 'markKitIssued' | 'unmarkKitIssued' | 'kitStats' | 'recentKits' | 'searchKits' | 'issuedKits'>;
+  users: Pick<UsersRepo, 'kitByRegistrationNo' | 'kitById' | 'unmarkKitIssued' | 'kitStats' | 'recentKits' | 'searchKits' | 'issuedKits'>;
   audit: Pick<AuditRepo, 'write'>;
   timeZone: string;
   db?: Pool;
 }) {
   const events = deps.db ? new EventKits(deps.db) : null;
+  const campaigns = async () => {
+    const rows = await events?.campaigns() ?? [];
+    if (!rows.length || await events?.hasUnimportedRegistrations()) {
+      rows.push({ id: 'legacy', label: 'Исторический учёт' });
+    }
+    return rows;
+  };
+  const selected = async (id: unknown) => typeof id === 'string' ? id : (await campaigns())[0]!.id;
   const userIdOf = (body: unknown): number | null => {
     const id = isRecord(body) ? body['userId'] : undefined;
     return typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? id : null;
@@ -116,27 +126,25 @@ export function createKits(deps: {
   };
 
   return {
-    async view(): Promise<KitsView> {
-      const [eventStats, legacy, recent, additional] = await Promise.all([
-        events?.stats(deps.timeZone), deps.users.kitStats(deps.timeZone), deps.users.recentKits(RECENT), events?.list(true, RECENT),
-      ]);
-      const stats = eventStats ?? legacy;
-      const extra = additional ?? [];
-      const recentKits = [...new Map([...recent, ...extra].map((row) => [row.registration_no, row])).values()].map(toPerson).sort((a, b) => (b.issuedAt ?? '').localeCompare(a.issuedAt ?? '')).slice(0, RECENT);
+    async view(id?: string): Promise<KitsView> {
+      const available = await campaigns();
+      const campaignId = id ?? available[0]!.id;
+      const [stats, recent] = campaignId === 'legacy'
+        ? await Promise.all([deps.users.kitStats(deps.timeZone), deps.users.recentKits(RECENT)])
+        : await Promise.all([events?.stats(deps.timeZone, campaignId), events?.issued(campaignId, RECENT)]);
       return {
+        campaignId, campaigns: available,
         generatedAt: new Date().toISOString(),
-        registered: stats.registered,
-        issued: stats.issued,
-        issuedToday: stats.issued_today,
-        recent: recentKits,
+        registered: stats?.registered ?? 0,
+        issued: stats?.issued ?? 0,
+        issuedToday: stats?.issued_today ?? 0,
+        recent: (recent ?? []).map(toPerson),
       };
     },
 
-    /** Весь список выданных: телефоны здесь полные, маскирует их сервер по вошедшему (`kitsIssuedFor`). */
-    async issued(): Promise<KitsIssuedView> {
-      const found = [...await deps.users.issuedKits(), ...await events?.list(true) ?? []];
-      const rows = [...new Map(found.map((row) => [row.registration_no, row])).values()];
-      return { generatedAt: new Date().toISOString(), items: rows.map(toPerson) };
+    async issued(campaign = 'legacy'): Promise<KitsIssuedView> {
+      const found = campaign === 'legacy' ? await deps.users.issuedKits() : await events?.issued(campaign) ?? [];
+      return { generatedAt: new Date().toISOString(), items: found.map(toPerson) };
     },
 
     async find(body: unknown): Promise<KitFindOk | Failure> {
@@ -153,9 +161,9 @@ export function createKits(deps: {
       const words = kitSearchWords(isRecord(body) ? body['query'] : undefined);
       if (words.length === 0) return bad(`Введите хотя бы ${KIT_SEARCH_MIN} буквы имени или фамилии.`);
       // На одну строку больше лимита: так видно, что совпадений больше, без отдельного подсчёта.
-      const eventsFound = await events?.search(words, KIT_SEARCH_LIMIT + 1) ?? [];
-      const legacyFound = await deps.users.searchKits(words, KIT_SEARCH_LIMIT + 1);
-      const rows = [...eventsFound, ...legacyFound.filter((row) => !eventsFound.some((found) => found.registration_no === row.registration_no))];
+      const campaign = await selected(isRecord(body) ? body.campaignId : undefined);
+      const rows = campaign === 'legacy' ? await deps.users.searchKits(words, KIT_SEARCH_LIMIT + 1)
+        : await events?.search(words, KIT_SEARCH_LIMIT + 1, campaign) ?? [];
       const items: KitMatch[] = rows.slice(0, KIT_SEARCH_LIMIT).map((row) => ({
         userId: row.id,
         ...(eventKitCampaign(row) ? { campaign: eventKitCampaign(row) } : {}),
@@ -174,11 +182,7 @@ export function createKits(deps: {
       if (id === null) return bad('Не указан участник.');
       const before = await deps.users.kitById(id);
       if (!before) return { ok: false, error: 'not_found', message: 'Регистрация не найдена.' };
-      const changed = await deps.users.markKitIssued(id, actor);
-      // Без имени и телефона: в журнале только номер регистрации.
-      if (changed) await deps.audit.write(actor, 'kit.issue', 'user', id, { registrationNo: before.registration_no });
-      const after = await deps.users.kitById(id);
-      return { ok: true, person: toPerson(after ?? before), changed };
+      return bad('Выдача по исторической регистрации закрыта. Укажите номер регистрации текущей кампании.');
     },
 
     async undo(body: unknown, actor: string): Promise<KitIssueOk | Failure> {
@@ -188,6 +192,8 @@ export function createKits(deps: {
       if (id === null) return bad('Не указан участник.');
       const before = await deps.users.kitById(id);
       if (!before) return { ok: false, error: 'not_found', message: 'Регистрация не найдена.' };
+      // После импорта исправляем отметку только в журнале выдач конкретной кампании.
+      if (events && await events.find(before.registration_no)) return bad('Укажите номер регистрации кампании.');
       const changed = await deps.users.unmarkKitIssued(id);
       if (changed) await deps.audit.write(actor, 'kit.undo', 'user', id, { registrationNo: before.registration_no });
       const after = await deps.users.kitById(id);

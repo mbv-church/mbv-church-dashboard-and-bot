@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { EventKits } from '../../home-groups/events/kits.js';
+import { EventError } from '../../home-groups/events/programs.js';
 import { managedCampaigns } from '../../home-groups/events/registrations.js';
 import { isAdmin } from '../../admin/access.js';
 import { MDG_SHORT, T } from '../texts.js';
@@ -324,11 +325,20 @@ export class AdminFlow {
     const eventKits = new EventKits(this.deps.db);
     const registration = await eventKits.find(registrationNo);
     if (registration) {
-      const result = await eventKits.set(registrationNo, registration.id, ctx.platformUserId, true);
-      await this.deps.platforms.get(ctx.platform)?.sendMessage(ctx.chatId, {
-        text: result?.changed ? `Набор выдан. ${registration.campaign_title} (${registration.campaign_year}), №${registrationNo}.`
-          : `Выдача не изменена. ${registration.campaign_title} (${registration.campaign_year}), №${registrationNo}.`,
-      });
+      try {
+        const result = await eventKits.set(registrationNo, registration.id, ctx.platformUserId, true);
+        if (!result) {
+          await this.reply(ctx, 'Регистрация больше недоступна. Проверьте номер.');
+          return;
+        }
+        await this.deps.platforms.get(ctx.platform)?.sendMessage(ctx.chatId, {
+          text: result.changed ? `Набор выдан. ${registration.full_name || 'Без имени'}. ${registration.campaign_title} (${registration.campaign_year}), №${registrationNo}.`
+            : `Набор уже выдан. ${registration.campaign_title} (${registration.campaign_year}), №${registrationNo}.`,
+        });
+      } catch (error) {
+        if (!(error instanceof EventError)) throw error;
+        await this.reply(ctx, esc(error.message));
+      }
       return;
     }
     const user = await this.deps.users.findByRegistrationNo(registrationNo);
@@ -345,8 +355,7 @@ export class AdminFlow {
       return;
     }
 
-    await this.deps.users.markKitIssued(user.id, ctx.platformUserId);
-    await this.reply(ctx, `${participantCard(user)}\n\n✅ Набор выдан.`);
+    await this.reply(ctx, 'Выдача по исторической регистрации закрыта. Укажите номер регистрации текущей кампании.');
   }
 
   /** Номер регистрации или ФИО: служитель может не знать номера. */
@@ -358,7 +367,11 @@ export class AdminFlow {
       return true;
     }
 
-    const found = await this.deps.users.searchByName(trimmed);
+    const eventKits = new EventKits(this.deps.db);
+    const current = (await eventKits.campaigns())[0];
+    const found = current
+      ? await eventKits.search(trimmed.toLocaleLowerCase('ru').replace(/ё/g, 'е').split(/\s+/).map((w) => w.replace(/[\\%_]/g, '\\$&')), 10, current.id)
+      : await this.deps.users.searchByName(trimmed);
     if (found.length === 0) {
       await this.reply(ctx, `Участник «${esc(trimmed)}» не найден. Попробуйте номер регистрации.`);
       return true;

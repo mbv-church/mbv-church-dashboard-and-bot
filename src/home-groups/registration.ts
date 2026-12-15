@@ -7,10 +7,11 @@ import type { UsersRepo } from '../db/repos/users.repo.js';
 import type { RegistrationCardInfo } from '../dashboard/registrationCard.js';
 import type { ActionError, CreateRegistrationOk } from './contracts.js';
 import { fieldsToForm } from './create.js';
-import { EventError, EventPrograms } from './events/programs.js';
-import { EventRegistrations, managedCampaigns } from './events/registrations.js';
+import { EventError } from './events/programs.js';
+import { currentIntakeCampaign, EventRegistrations } from './events/registrations.js';
 import { EventKits, eventKitCampaign } from './events/kits.js';
 import type { Pool } from 'pg';
+import { randomUUID } from 'node:crypto';
 
 export type RegistrationOutcome =
   | CreateRegistrationOk
@@ -34,27 +35,35 @@ export function createRegistrar(deps: {
   notify: (request: RequestWithUser) => Promise<void>;
 }) {
   return {
-    async campaignId(): Promise<string | null | undefined> {
-      if (!deps.db || !await managedCampaigns(deps.db)) return undefined;
-      return (await new EventPrograms(deps.db).openRegistration())?.id ?? null;
+    async campaign() {
+      return deps.db ? currentIntakeCampaign(deps.db) : undefined;
     },
     async register(body: unknown, actor: string): Promise<RegistrationOutcome> {
       const form = fieldsToForm(body);
       if (typeof form === 'string') return { ok: false, error: 'bad_request', message: form };
+      const leading = form.get('mdgStatus') === 'facilitate';
+      if (leading) form.delete('mdgStatus');
       const parsed = parseRegistrationForm(form);
       if (!parsed.ok) return { ok: false, error: 'bad_request', message: parsed.error };
 
-      if (deps.db && await managedCampaigns(deps.db)) {
-        const open = await new EventPrograms(deps.db).openRegistration();
-        if (!open) return { ok: false, error: 'bad_request', message: 'Запись на кампанию закрыта.' };
-        if (form.get('campaignId') !== open.id) return { ok: false, error: 'conflict', message: 'Кампания изменилась. Откройте форму регистрации заново.' };
+      if (deps.db) {
         try {
-          const result = await new EventRegistrations(deps.db).manual(open.id, parsed.value, actor);
+          const result = await new EventRegistrations(deps.db).intake({
+            source: 'manual',
+            actor,
+            form: parsed.value,
+            submissionKey: form.get('submissionKey') ?? randomUUID(),
+            expectedCampaign: form.get('campaignId') || null,
+            intent: leading ? 'lead' : undefined,
+            groupName: form.get('knownGroup')?.trim().slice(0, 160) || undefined,
+          });
           if (result.request) await deps.notify(result.request);
-          return { ok: true, id: result.id, registrationNo: result.number, eventRegistration: true };
+          return result.campaign && result.number !== null
+            ? { ok: true, id: result.id, registrationNo: result.number, eventRegistration: true, campaign: result.campaign }
+            : { ok: true, id: result.id };
         } catch (error) {
           if (!(error instanceof EventError)) throw error;
-          return { ok: false, error: 'bad_request', message: error.message };
+          return { ok: false, error: error.status === 409 ? 'conflict' : 'bad_request', message: error.message };
         }
       }
 
@@ -80,16 +89,19 @@ export function createRegistrar(deps: {
     },
 
     async card(id: number, no?: number): Promise<RegistrationCardInfo | null> {
+      const kits = deps.db ? new EventKits(deps.db) : null;
+      const row = no === undefined ? await kits?.latest(id) : await kits?.find(no);
+      if (row && row.id !== id) return null;
+      if (row?.owner_kind === 'person') return {
+        registrationNo: row.registration_no, fullName: row.full_name, phone: row.phone,
+        church: null, mdgStatus: null, campaign: eventKitCampaign(row),
+      };
       const user = await deps.users.findById(id);
       if (!user) return null;
-      if (deps.db) {
-        const kits = new EventKits(deps.db);
-        const row = no === undefined ? await kits.latest(id) : await kits.find(no);
-        if (row && row.id === id) return {
-          registrationNo: row.registration_no, fullName: row.full_name, phone: row.phone,
-          church: user.church, mdgStatus: user.mdg_status, campaign: eventKitCampaign(row),
-        };
-      }
+      if (row) return {
+        registrationNo: row.registration_no, fullName: row.full_name, phone: row.phone,
+        church: user.church, mdgStatus: user.mdg_status, campaign: eventKitCampaign(row),
+      };
       if (!user.registration_no || (no !== undefined && no !== user.registration_no)) return null;
       return {
         registrationNo: user.registration_no,

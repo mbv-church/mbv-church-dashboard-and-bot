@@ -76,7 +76,11 @@ async function main(): Promise<void> {
     logger,
   });
 
-  const router = new Router(deps, { backgroundNotify: true });
+  const router = new Router(deps, {
+    backgroundNotify: true,
+    maxMenuAudience: cfg.MAX_REGISTRATION_MENU,
+    maxMenuSubmissions: cfg.MAX_REGISTRATION_MENU_SUBMISSIONS,
+  });
   // Разные люди обрабатываются одновременно (до 16 разом), один человек — по порядку:
   // библиотеки опроса ждут обработчик, и без очереди сто человек стояли бы друг за другом.
   const queue = new UpdateQueue(UPDATE_CONCURRENCY, (err) =>

@@ -21,7 +21,6 @@ export function CampaignForm({ campaign, close, complete }: {
   const [fields, setFields] = useState<CampaignFields>(campaign ?? {
     title: '', description: '', startDate: moscowDate(), durationDays: 40, registrationOpen: moscowDate(), registrationClose: '',
   });
-  const [automatic, setAutomatic] = useState(!campaign);
   const [shift, setShift] = useState(true);
   const [change, setChange] = useState<ChangePreview>();
   const [confirmed, setConfirmed] = useState(false);
@@ -41,7 +40,7 @@ export function CampaignForm({ campaign, close, complete }: {
     setBusy(true);
     setError(undefined);
     try {
-      const payload = { ...fields, registrationClose: automatic ? end : fields.registrationClose, shift, version: campaign?.version };
+      const payload = { ...fields, registrationClose: end, shift, version: campaign?.version };
       if (campaign && !change) {
         setChange(await apiPost<ChangePreview>(`events/campaigns/${campaign.id}/change-preview`, payload));
         return;
@@ -71,10 +70,8 @@ export function CampaignForm({ campaign, close, complete }: {
       <label>Старт программы<input required type="date" value={fields.startDate} onChange={(e) => update('startDate', e.target.value)} /></label>
       <label>Длительность, дней<input required type="number" min={1} max={3660} value={fields.durationDays || ''}
         onChange={(e) => update('durationDays', Number(e.target.value))} /></label>
-      <label>Закрытие записи<input required type="date" value={automatic ? end : fields.registrationClose}
-        onChange={(e) => { setAutomatic(false); update('registrationClose', e.target.value); }} /></label>
+      <label>Последний день программы, записи и выдачи наборов<input type="date" readOnly value={end} /></label>
     </div>
-    {end && <p>Окончание программы · {end}</p>}
     {campaign && fields.startDate !== campaign.startDate && <label className={styles.checkbox}>
       <input type="checkbox" checked={shift} onChange={(e) => { setShift(e.target.checked); setChange(undefined); setConfirmed(false); }} />
       Сдвинуть будущие события и пересмотреть затронутое расписание
