@@ -49,7 +49,9 @@ ${preview ? '<script>const preview=true;' + surveyScript + '</script>' : '<scrip
 
 export const surveyScript = `
 (() => {
-  const demo = typeof preview !== 'undefined' && preview === true;
+  const demo = (typeof preview !== 'undefined' && preview === true) ||
+    (!location.hash && new URLSearchParams(location.search).get('demo') === '1');
+  if (demo) document.querySelector('header p').textContent = 'Тест без заявки. Ответы не сохраняются, уведомления не отправляются.';
   const key = location.hash.slice(1);
   const form = document.querySelector('form');
   const sections = Array.from(form.querySelectorAll('section'));
@@ -81,6 +83,7 @@ export const surveyScript = `
   const closed = 'Ссылка уже использована или срок её действия истёк. Повторно подавать заявку не нужно.';
   const send = async data => {
     if (demo) return 200;
+    if (location.protocol !== 'https:') return 410;
     if (!/^[a-f0-9]{64}$/.test(key)) return 410;
     const res = await fetch(location.pathname,{ method:'POST', credentials:'omit', referrerPolicy:'no-referrer',
       headers:{'Content-Type':'application/json'}, body:JSON.stringify({key, data}) });

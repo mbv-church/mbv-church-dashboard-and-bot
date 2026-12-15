@@ -31,13 +31,24 @@ beforeEach(async () => {
   telegram = new FakePlatform('telegram');
 });
 
-function makeRouter(submit = false, audience = 'max:' + account) {
+function makeRouter(submit = false, audience = 'max:' + account, surveyPilot = account) {
   return new Router(createDeps({
     db, platforms: new Map<PlatformName, Platform>([['max', max], ['telegram', telegram]]),
     admins: new Map([['telegram', ['700']]]), extraQuestions: 'off', broadcastRate: 1000,
     schedule: { startDate: '2026-11-01', totalDays: 40, broadcastTime: '07:00', timezone: 'Europe/Moscow' },
-  }), { maxMenuAudience: audience, maxMenuSubmissions: submit, surveyOrigin: 'https://groups.example.org' });
+  }), { maxMenuAudience: audience, maxMenuSubmissions: submit, surveyPilot, surveyOrigin: 'https://groups.example.org' });
 }
+
+test.each([account, '999', '', 'all'])('предпросмотр без заявки, профиль %s', async (pilot) => {
+  const router = makeRouter(true, 'all', pilot);
+  await tap(router, 'max-menu:groups');
+  const urls = max.sent.at(-1)?.buttons?.flat().filter(b => b.kind === 'url').map(b => b.url);
+  expect(urls).toEqual(pilot === account ? ['https://groups.example.org/group-form/join?demo=1',
+    'https://groups.example.org/group-form/open?demo=1'] : []);
+  expect((await db.query('SELECT 1 FROM requests')).rowCount).toBe(0);
+  expect(max.sent).toHaveLength(1);
+  expect(telegram.sent).toHaveLength(0);
+});
 
 function tap(router: Router, data: string) {
   return router.handle({ kind: 'callback', ctx: context(), data, callbackId: randomUUID() });

@@ -6,6 +6,8 @@ services:
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-church}:${POSTGRES_PASSWORD:-church}@db:5432/${POSTGRES_DB:-church40}
       TZ: ${TIMEZONE:-Europe/Moscow}
+      GROUP_SURVEY_PILOT: "${GROUP_SURVEY_PILOT:-}"
+      GROUP_SURVEY_URL: "${GROUP_SURVEY_URL:-}"
       MAX_REGISTRATION_MENU: ${MAX_REGISTRATION_MENU:-off}
       MAX_REGISTRATION_MENU_SUBMISSIONS: "${MAX_REGISTRATION_MENU_SUBMISSIONS:-false}"
       EVENT_FILES_DIR: /app/event-files
@@ -145,7 +147,37 @@ services:
         max-size: 10m
         max-file: '3'
 
+  survey-cert:
+    profiles: [survey]
+    image: certbot/certbot:v5.4.0
+    restart: unless-stopped
+    entrypoint: ["sh", "/renew.sh"]
+    ports:
+      - "80:80"
+    volumes:
+      - ./deploy/survey/renew.sh:/renew.sh:ro
+      - surveyacme:/etc/letsencrypt
+      - surveytls:/tls
+    logging:
+      options: {max-size: "5m", max-file: "2"}
+
+  survey-https:
+    profiles: [survey]
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    entrypoint: ["sh", "/serve.sh"]
+    ports:
+      - "443:443"
+    volumes:
+      - ./deploy/survey/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/survey/serve.sh:/serve.sh:ro
+      - surveytls:/tls:ro
+    logging:
+      options: {max-size: "5m", max-file: "2"}
+
 volumes:
+  surveyacme:
+  surveytls:
   pgdata:
   valkeydata:
   eventfiles:

@@ -84,8 +84,16 @@ export class MaxRegistrationMenu {
     private readonly submissions: boolean,
     private readonly notify: (request: RequestWithUser) => Promise<void>,
     private readonly surveyOrigin?: string,
+    private readonly surveyPilot = '',
   ) {
     this.programs = new EventPrograms(deps.db);
+  }
+
+  private surveyFor({ update }: MenuContext): string | undefined {
+    if (!this.surveyOrigin || !/^https:\/\/[^\s/?#@]+\/?$/.test(this.surveyOrigin)) return;
+    if (!/^[1-9][0-9]{0,18}$/.test(this.surveyPilot) || update.ctx.platformUserId !== this.surveyPilot) return;
+    if (update.ctx.platform !== 'max' || !update.ctx.maxEvent?.privateChat) return;
+    return this.surveyOrigin.replace(/\/$/, '');
   }
 
   private async claim({ update, user }: MenuContext): Promise<boolean> {
@@ -238,13 +246,18 @@ export class MaxRegistrationMenu {
       case 'known':
       case 'groups': {
         const groups = await myGroups(this.deps.db, context.user.id);
-        const rows = [
+        const rows: Button[][] = [
           [button('Подобрать группу', 'match')],
           [button('Открыть малую группу', 'open')],
           BACK,
         ];
         if (groups.length) rows.splice(2, 0, [button(groups.length === 1 ? 'Моя группа' : 'Мои группы', 'mine')]);
         else rows.splice(2, 0, [button('Найти мои группы по телефону', 'lookup')]);
+        const origin = this.surveyFor(context);
+        if (origin) rows.splice(-1, 0,
+          [{ kind: 'url', text: 'Тест без заявки · Подбор', url: origin + '/group-form/join?demo=1' }],
+          [{ kind: 'url', text: 'Тест без заявки · Открытие', url: origin + '/group-form/open?demo=1' }],
+        );
         await this.reply(context, 'Домашние группы', rows);
         return;
       }
@@ -597,7 +610,7 @@ export class MaxRegistrationMenu {
     let survey: string | undefined;
     if (result.request && (openGroup || joinGroup)) {
       try {
-        survey = await createSurveyLink(this.deps.db, this.surveyOrigin, result.request.id, openGroup ? 'open' : 'join');
+        survey = await createSurveyLink(this.deps.db, this.surveyFor(context), result.request.id, openGroup ? 'open' : 'join');
       } catch {
         this.deps.logger.error('Не удалось создать ссылку на дополнительную анкету');
       }
