@@ -62,5 +62,15 @@ fi
 # Порт нового интерфейса берём из .env построчно, а не через `. ./.env`: в файле
 # есть значения с пробелами и «;» (CHURCH_BRANCHES), shell их не переварит.
 HG_PORT_VALUE="$(grep -E '^HG_PORT=' .env 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '\r"\047 ' || true)"
+if [ "${MAX_PREVIEW_CHECK:-}" = 1 ]; then
+  printf '%s' "$MAX_REGISTRATION_MENU" | docker compose exec -T bot node -e '
+    const id = require("node:fs").readFileSync(0, "utf8");
+    const env = process.env;
+    if (!/^[1-9][0-9]{0,18}$/.test(id) || env.MAX_REGISTRATION_MENU !== id ||
+        env.MAX_REGISTRATION_MENU_SUBMISSIONS !== "false" ||
+        !(env.ENABLED_PLATFORMS || "").toLowerCase().split(",").some(x => x.trim() === "max")) process.exit(1);
+  '
+  echo "MAX: подтверждён персональный просмотр без отправки анкет"
+fi
 echo "деплой завершён: $(git rev-parse --short HEAD)"
 echo "новый интерфейс «Домашние группы»: http://127.0.0.1:${HG_PORT_VALUE:-8092}/ (с сервера; снаружи — через nginx или DASHBOARD_BIND, см. README)"

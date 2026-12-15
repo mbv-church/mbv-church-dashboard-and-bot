@@ -119,9 +119,15 @@ jobs:
           SSH_PORT: ${{ secrets.SSH_HOST_PORT }}
           SSH_TARGET: ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST_IP }}
           DEPLOY_PATH: ${{ secrets.SSH_DEPLOY_PATH }}
+          MAX_PREVIEW_ID: ${{ secrets.MAX_PREVIEW_ID }}
         run: |
           remote() { ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=20 -p "$SSH_PORT" "$SSH_TARGET" "$@"; }
-          SHA="$(remote "set -eu; cd '$DEPLOY_PATH'; ./scripts/backup.sh >&2; git pull --ff-only origin main >&2; ./scripts/deploy-detached.sh")"
+          # Передаём единственный ID через stdin, без подстановки в команду SSH.
+          if [[ -n "$MAX_PREVIEW_ID" && ! "$MAX_PREVIEW_ID" =~ ^[1-9][0-9]{0,18}$ ]]; then
+            echo "::error::Для предпросмотра MAX нужен один числовой ID"
+            exit 1
+          fi
+          SHA="$(printf '%s\n' "$MAX_PREVIEW_ID" | remote "set -eu; IFS= read -r preview; if [ -n \"\$preview\" ]; then export MAX_REGISTRATION_MENU=\"\$preview\" MAX_REGISTRATION_MENU_SUBMISSIONS=false MAX_PREVIEW_CHECK=1; fi; cd '$DEPLOY_PATH'; ./scripts/backup.sh >&2; git pull --ff-only origin main >&2; ./scripts/deploy-detached.sh")"
           echo "деплой $SHA запущен на сервере, жду итога"
           FROM=0
           # 120 опросов по 15 секунд — полчаса: столько сборка не идёт даже на холодном кэше.
