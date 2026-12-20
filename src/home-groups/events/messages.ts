@@ -336,7 +336,7 @@ export class EventMessages {
     if (search.trim().length < 3 || search.length > 100) return [];
     const { rows } = await this.db.query<{ ref: string; name: string; hasMax: boolean; hasEmail: boolean }>(
       `SELECT p.ref, p.name, p.has_max AS "hasMax", (e.email IS NOT NULL AND e.disabled_at IS NULL) AS "hasEmail"
-       FROM (SELECT 'u' || id AS ref, full_name AS name, platform = 'max' AS has_max FROM users
+       FROM (SELECT 'u' || id AS ref, full_name AS name, platform = 'max' AND material_channel IS DISTINCT FROM 'email' AS has_max FROM users
              UNION ALL SELECT 'p' || id, full_name, false FROM persons WHERE archived_at IS NULL) p
        LEFT JOIN event_person_emails e ON e.person_ref = p.ref
        WHERE position(lower($1) in lower(p.name)) > 0 ORDER BY p.name, p.ref LIMIT 30`, [search.trim()],

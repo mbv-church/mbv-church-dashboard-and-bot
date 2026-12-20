@@ -1,20 +1,48 @@
 import { createHash, randomBytes } from 'node:crypto';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
+import { AGE_GROUPS } from '../core/texts.js';
+import { hasStreet } from '../core/street.js';
+import { canonicalEventUser } from './events/identity.js';
+import { EventRegistrations, currentIntakeCampaign } from './events/registrations.js';
+import { EventError, eventTransaction } from './events/programs.js';
+import { savePreference, validPreferenceEmail } from './events/preference.js';
+
+export async function surveyAllowed(db: Pool | PoolClient, actor: number, pilot = process.env.GROUP_SURVEY_PILOT) {
+  if (!pilot || !/^[1-9][0-9]{0,18}$/.test(pilot)) return false;
+  const profile = await canonicalEventUser(db, actor);
+  const result = await db.query(`WITH linked AS (
+    SELECT $1::bigint AS id UNION SELECT alias_user_id FROM event_user_aliases WHERE canonical_user_id=$1
+  ) SELECT 1 FROM users u WHERE u.id=$2 AND u.platform='max' AND (u.platform_user_id=$3 OR EXISTS (
+    SELECT 1 FROM staff s JOIN coordinators c ON c.archived_at IS NULL AND
+      (c.id=s.coordinator_id OR (s.coordinator_id IS NULL AND (c.user_id=s.user_id OR c.person_id=s.person_id)))
+    JOIN coordinator_roles cr ON cr.coordinator_id=c.id JOIN team_roles t ON t.id=cr.role_id
+    WHERE s.active AND t.kind='catalyst' AND (s.user_id IN (SELECT id FROM linked) OR c.user_id IN (SELECT id FROM linked))
+  ))`, [profile, actor, pilot]);
+  return result.rowCount === 1;
+}
+
+export async function webLink(db: Pool, origin: string, actor: number, intent: Intent, phone: string) {
+  const key = randomBytes(32).toString('hex');
+  await db.query('DELETE FROM group_web_access WHERE expires_at <= now() OR max_actor=$1 AND intent=$2', [actor,intent]);
+  await db.query(`INSERT INTO group_web_access(token_hash,max_actor,user_id,intent,phone_key)
+    VALUES ($1,$2,$3,$4,$5)`, [digest(key),actor,await canonicalEventUser(db,actor),intent,phone]);
+  return origin + '/group-form/' + intent + '#web' + key;
+}
 
 type Intent = 'join' | 'open';
 const digest = (key: string) => createHash('sha256').update(key).digest('hex');
 export const validSurveyKey = (key: string) => /^[a-f0-9]{64}$/.test(key);
 
-export async function createSurveyLink(db: Pool, origin: string | undefined, id: number, intent: Intent) {
+export async function createSurveyLink(db: Pool, origin: string | undefined, id: number, intent: Intent, actor = 0) {
   if (!origin) return;
   const url = new URL(origin);
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return;
   const key = randomBytes(32).toString('hex');
   const result = await db.query(
-    `INSERT INTO group_questionnaires (request_id,user_id,intent,token_hash)
-     SELECT id,user_id,$2,$3 FROM requests WHERE id=$1 AND user_id IS NOT NULL
+    `INSERT INTO group_questionnaires (request_id,user_id,intent,token_hash,max_actor)
+     SELECT id,user_id,$2,$3,coalesce(nullif($4::bigint,0),user_id) FROM requests WHERE id=$1 AND user_id IS NOT NULL
      AND intake_intent=$2 AND archived_at IS NULL AND status NOT IN ('Исполнена','Аннулирована')
-     ON CONFLICT (request_id) DO NOTHING`, [id,intent,digest(key)]);
+     ON CONFLICT (request_id) DO NOTHING`, [id,intent,digest(key),actor]);
   if (!result.rowCount) return;
   return url.origin + '/group-form/' + intent + '#' + key;
 }
@@ -24,6 +52,9 @@ type Question = {
   options?: string[]; many?: boolean; hint?: string;
 };
 export const questions: Question[] = [
+  { key:'transport', label:'Транспорт', title:'Как вы планируете добираться до группы?',
+    hint:'Так мы сможем оценить, насколько далеко от вас может находиться группа.',
+    options:['Пешком','На общественном транспорте','На машине'] },
   { key:'days', label:'Дни', title:'В какие дни вам удобно встречаться?', open:'В какие дни вы готовы принимать группу?', many:true,
     options:['Пн','Вт','Ср','Чт','Пт','Сб','Вс','Любой день'] },
   { key:'time', label:'Время', title:'В какое время вам удобно?', many:true, options:['Утром','Днём','Вечером','Зависит от графика'] },
@@ -58,19 +89,69 @@ function validate(input: unknown) {
   return answers;
 }
 
-export function groupSurvey(db: Pool) {
-  return async (key: string, intent: Intent, input: unknown, checkOnly: boolean) => {
+export function groupSurvey(db: Pool, pilot = process.env.GROUP_SURVEY_PILOT) {
+  return async (token: string, intent: Intent, input: unknown, checkOnly: boolean, receipt?: Record<string,unknown>) => {
+    const web = token.startsWith('web');
+    const key = web ? token.slice(3) : token;
     if (!validSurveyKey(key)) return 404;
-    const where = `q.token_hash=$1 AND q.intent=$2 AND q.request_id=r.id AND q.user_id=r.user_id
-      AND q.intent=r.intake_intent AND r.archived_at IS NULL AND r.status NOT IN ('Исполнена','Аннулирована')
-      AND q.expires_at > now() AND q.submitted_at IS NULL`;
-    const params = [digest(key),intent];
-    if (checkOnly) return (await db.query('SELECT 1 FROM group_questionnaires q, requests r WHERE ' + where, params)).rowCount ? 200 : 410;
-    const answers = validate(input);
-    if (!answers) return 400;
-    const result = await db.query(
-      'UPDATE group_questionnaires q SET answers=$3::jsonb, submitted_at=now() FROM requests r WHERE ' + where,
-      [...params, JSON.stringify(answers)]);
-    return result.rowCount ? 200 : 410;
+    const hash = digest(key);
+    try {
+      return await eventTransaction(db, async client => {
+        const found = await client.query(web
+          ? `SELECT user_id,max_actor,phone_key FROM group_web_access
+             WHERE token_hash=$1 AND intent=$2 AND expires_at>now() FOR UPDATE`
+          : `SELECT q.user_id,q.max_actor,q.request_id FROM group_questionnaires q JOIN requests r
+             ON q.request_id=r.id AND q.user_id=r.user_id AND q.intent=r.intake_intent
+             WHERE q.token_hash=$1 AND q.intent=$2 AND q.expires_at>now() AND q.submitted_at IS NULL
+             AND r.archived_at IS NULL AND r.status NOT IN ('Исполнена','Аннулирована') FOR UPDATE OF q,r`,
+          [hash,intent]);
+        const row = found.rows[0];
+        if (!row?.max_actor || !await surveyAllowed(client,row.max_actor,pilot) ||
+            await canonicalEventUser(client,row.max_actor) !== row.user_id) return 410;
+        if (checkOnly) return 200;
+        if (!input || typeof input !== 'object' || Array.isArray(input)) return 400;
+        const {fio,address,age,channel,email,agree,...fields} = input as Record<string,unknown>;
+        function one(x: unknown) {
+          return Array.isArray(x) && x.length===1 && typeof x[0]==='string' ? x[0].trim() : '';
+        }
+        const answers = validate(fields);
+        const travel = new Map([['Пешком','walk'],['На общественном транспорте','transit'],['На машине','car']]).get(one(fields.transport));
+        const via = one(channel);
+        if (!answers || !travel || one(agree)!=='yes' || (via!=='email' && via!=='max') ||
+            (via==='email' && !validPreferenceEmail(one(email)))) return 400;
+        const schedule = [fields.days,fields.time].flat().filter(Boolean).join(', ') || null;
+        const id = row.user_id;
+        if (web) {
+          if (one(fio).length > 150 || !/^[а-яёa-z]+(?:-[а-яёa-z]+)*(?: +[а-яёa-z]+(?:-[а-яёa-z]+)*)+$/iu.test(one(fio)) ||
+              !hasStreet(one(address)) || !AGE_GROUPS.some(a=>a===one(age))) return 400;
+          const campaign = await currentIntakeCampaign(client);
+          const result = await new EventRegistrations(db).intake({
+            source:'bot', userId:row.max_actor, intent, submissionKey:'web:'+hash, expectedCampaign:campaign?.id ?? null,
+            draft:{consent:true,phone:row.phone_key,fio:one(fio),address:one(address),age:one(age)}
+          },client);
+          if (!result.request || result.id!==id) throw new EventError(409,'Проверьте привязку профиля.');
+          await client.query('DELETE FROM group_web_access WHERE token_hash=$1',[hash]);
+          await client.query(`INSERT INTO group_questionnaires(request_id,user_id,intent,token_hash,max_actor)
+             VALUES ($1,$2,$3,$4,$5)`,[result.request.id,id,intent,hash,row.max_actor]);
+          if (receipt && result.number) receipt.number=result.number;
+        }
+        const pref = await savePreference(client,id,via,one(email));
+        if (pref.emailDisabled) throw new EventError(409,'Вы ранее отказались от писем. Выберите MAX или обратитесь к координатору.');
+        const family = one(fields.family);
+        await client.query(`UPDATE users SET hobby=coalesce($2,hobby),profession=coalesce($3,profession),
+          family_status=coalesce($4,family_status),schedule_raw=coalesce($5,schedule_raw)
+          WHERE id=$1`,[id,one(fields.hobby)||null,one(fields.job)||null,
+            family && family!=='Предпочитаю не отвечать' ? family : null,schedule]);
+        if (schedule && intent==='open') await client.query('SELECT sync_potential_group($1)',[id]);
+        answers.push({label:'Анкета · Материалы',value:via==='max'?'MAX':'Электронная почта'});
+        await client.query(`UPDATE group_questionnaires SET answers=$2,transport=$3,fields=$4,submitted_at=now()
+          WHERE token_hash=$1`,[hash,JSON.stringify(answers),travel,JSON.stringify(fields)]);
+        return 200;
+      });
+    } catch (e) {
+      if (!(e instanceof EventError)) throw e;
+      if (receipt) receipt.error=e.message;
+      return e.status;
+    }
   };
 }

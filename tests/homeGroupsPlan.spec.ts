@@ -286,6 +286,28 @@ describe('оценка совпадения: считается только п�
     expect(scoreOf(r, withAddress)).toBe(81);
   });
 
+  test('одинаковое расстояние оценивается по способу передвижения, без координат нет догадок', () => {
+    const r = request({ street: 'ул. Рылеева', coords: { lat: 60, lon: 30 }, transport: 'walk' });
+    const g = group({ street: 'ул. Садовая', coords: { lat: 60.04, lon: 30 } });
+    const transit = { ...r, transport: 'transit' as const };
+    const car = { ...r, transport: 'car' as const };
+    expect(scoreOf(r, g)).toBeLessThan(scoreOf(transit, g));
+    expect(scoreOf(transit, g)).toBeLessThan(scoreOf(car, g));
+    expect(reasonsOf(car, g)).toContain('На машине · 4,4 км по прямой');
+    expect(reasonsOf(transit, { ...g, coords: null })).toContain('Общественный транспорт · расстояние неизвестно');
+    expect(scoreOf(r, { ...g, coords: null })).toBe(scoreOf(car, { ...g, coords: null }));
+  });
+
+  test('без района подбираем по координатам только в пределах выбранного транспорта', () => {
+    const r = request({ district: null, street: 'ул. Рылеева', coords: { lat: 60, lon: 30 }, transport: 'walk' });
+    const remote = group({ street: 'ул. Садовая', coords: { lat: 60.04, lon: 30 } });
+    const near = group({ street: 'ул. Рылеева', coords: { lat: 60.002, lon: 30 } });
+    expect(planFor([r], [remote, group()]).entries.get(r.id)?.kind).toBe('none');
+    expect(proposal(planFor([r], [remote, near]).entries.get(r.id)).main.groupId).toBe(near.id);
+    expect(proposal(planFor([{ ...r, transport: 'car' }], [remote]).entries.get(r.id)).main.groupId).toBe(remote.id);
+    expect(planFor([{ ...r, coords: null }], [near]).entries.get(r.id)?.kind).toBe('none');
+  });
+
   test('координаты адресов важнее названия улицы: соседний квартал — почти полный вес, другой конец города — ноль', () => {
     const r = request({ street: 'ул. Рылеева, 32', coords: { lat: 59.9400, lon: 30.3500 } });
     const next = group({ street: 'Литейный пр.', coords: { lat: 59.9420, lon: 30.3520 } });

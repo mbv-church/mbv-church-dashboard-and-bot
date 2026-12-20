@@ -1,6 +1,7 @@
 import type { Reason } from '../contracts.js';
 import { matchesMetro } from '../../core/matching.js';
 import { distanceMeters } from '../geocode.js';
+import { TRANSPORT_LABEL } from './types.js';
 import { streetKey } from './street.js';
 import type {
   PlanEntry,
@@ -167,6 +168,24 @@ function distancePart(weight: number, rawMeters: number, a: PlanRequest['coords'
   return { weight, share: 0, reason: { tone: 'plain', text: `адрес очень далеко: ${text}` } };
 }
 
+// Ориентировочные границы в метрах для оценки близости, не длина маршрута и не время поездки.
+const DISTANCE_BANDS = {
+  walk: [500, 1000, 1500, 2500],
+  transit: [1000, 3000, 5000, 8000],
+  car: [2000, 5000, 8000, 12000],
+};
+
+function travelPart(r: PlanRequest, g: PlanGroup, settings: PlanSettings): Part | null {
+  if (!r.transport || !r.coords || !g.coords || g.district === ONLINE) return null;
+  const raw = distanceMeters(r.coords, g.coords);
+  const tolerance = TOLERANCE_M[r.coords.accuracy ?? 'house'] + TOLERANCE_M[g.coords.accuracy ?? 'house'];
+  const band = DISTANCE_BANDS[r.transport].findIndex(limit => raw - tolerance <= limit);
+  const share = band < 0 ? 0 : 1 - band / 4;
+  const text = TRANSPORT_LABEL[r.transport] + ' · ' + (tolerance ? 'около ' : '') + distanceText(raw) + ' по прямой';
+  const weight = settings.weights.street + (r.district === null ? settings.weights.district : 0);
+  return { weight, share, reason: { tone: share >= 0.75 ? 'good' : share >= 0.5 ? 'neutral' : 'plain', text } };
+}
+
 function streetPart(r: PlanRequest, g: PlanGroup, settings: PlanSettings): Part {
   const weight = settings.weights.street;
   // Координаты точнее названия улицы, но есть не у всех адресов (не нашли, ключа геокодера нет): тогда — как раньше.
@@ -197,13 +216,17 @@ function scoreGroup(r: PlanRequest, g: PlanGroup, known: KnownParams, settings: 
     if (r.days.length > 0) parts.push(dayPart(r, g, settings, timeUnknown));
     if (r.slot !== null) parts.push(slotPart(r, g, settings, timeUnknown));
   }
-  if (known[3]) parts.push(streetPart(r, g, settings));
+  const travel = travelPart(r, g, settings);
+  if (known[3]) parts.push(travel ?? streetPart(r, g, settings));
 
   // Только по известным параметрам: иначе заявка без улицы никогда не набрала бы 100.
   const weights = parts.reduce((sum, p) => sum + p.weight, 0);
   let score = weights > 0 ? (parts.reduce((sum, p) => sum + p.weight * p.share, 0) / weights) * 100 : 0;
   const reasons = parts.map((p) => p.reason).filter((x): x is Reason => x !== null);
 
+  if (r.transport && !travel && g.district !== ONLINE) {
+    reasons.push({ tone: 'neutral', text: TRANSPORT_LABEL[r.transport] + ' · расстояние неизвестно' });
+  }
   if (g.people === null) reasons.push({ tone: 'neutral', text: 'число участников не указано' });
   if (g.verifiedDaysAgo === null) {
     reasons.push({ tone: 'plain', text: 'обратной связи нет' });
@@ -302,13 +325,16 @@ export function buildPlan(input: PlanInput): PlanOutput {
 
   const work: Work[] = [];
   for (const request of requests) {
-    if (request.district === null) {
+    const byDistance = request.district === null && request.transport && request.coords && request.street;
+    if (request.district === null && !byDistance) {
       decided.set(request.id, { kind: 'none', code: 'place', reason: 'Место не распознано' });
       continue;
     }
     const { ranked, known } = match(request, groups, settings);
     const candidates = ranked.filter((c) => {
       const g = groupById.get(c.groupId)!;
+      // Без района нужны положительные данные о близости. Не считаем неизвестный адрес ближайшим.
+      if (byDistance && !travelPart(request, g, settings)?.share) return false;
       if (request.rejectedGroupIds.includes(g.id)) return false;
       // Неизвестный день группы нежеланием дня не исключается: «не знаем» не значит «нежелательно». Группа нескольких
       // дней исключается, только если нежелательны все её дни: на подходящий день человек и придёт.

@@ -2068,7 +2068,12 @@ describe('вход «Стойка регистрации»', () => {
     app.setCreate({ ok: true, id: 77 });
     const cookie = await signIn(DESK);
     const before = app.createCalls.length;
-    const ok = await postJson(cookie, 'people/create', { fields: { fio: 'Анна Петрова', phone: '+79110001122' } });
+    for (const mdgStatus of ['open', 'home', 'leader', 'facilitate', 'member', '']) {
+      const refused = await postJson(cookie, 'people/create', { fields: { mdgStatus } });
+      expect(refused.status).toBe(403);
+    }
+    expect(app.createCalls.length).toBe(before);
+    const ok = await postJson(cookie, 'people/create', { fields: { fio: 'Анна Петрова', phone: '+79110001122', mdgStatus: 'join' } });
     expect(ok.status).toBe(200);
     expect(app.createCalls.length).toBe(before + 1);
     for (const path of ['groups/create', 'requests/create', 'coordinators/create']) {

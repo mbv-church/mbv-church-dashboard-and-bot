@@ -465,6 +465,11 @@ describe('группы справочника', () => {
     expect(calls.plan[0]!.requests[0]!.coords).toEqual({ lat: 59.95, lon: 30.36 });
   });
 
+  test('ответ о транспорте поступает в подбор только для соответствующей заявки', () => {
+    const { calls } = build({ requests: [request({ id: 71, transport: 'transit' }), request({ id: 72 })] });
+    expect(calls.plan[0]!.requests.map(r => [r.id, r.transport])).toEqual([[71, 'transit'], [72, null]]);
+  });
+
   test('для движка: возраст и «когда» разобраны, улица из адреса, вместимость по умолчанию', () => {
     const { calls } = build({
       groups: [group({ id: 1, age: '25-40', day: 'Вторник', time: '19:00', people: 6, metro: ' Беговая ', address: 'ул. Закрытая, 5' })],

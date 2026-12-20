@@ -1,4 +1,4 @@
-import { surveyPage, surveyScript } from './groupSurveyPage.js';
+import { surveyPage, surveyScript, registerPage } from './groupSurveyPage.js';
 import type { groupSurvey } from './groupSurvey.js';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createHash } from 'node:crypto';
@@ -10,7 +10,7 @@ import type { StaffService } from '../platform/auth/staffService.js';
 import { logger } from '../logger.js';
 import { ACTION_STATUS, type RequestActions } from './actions.js';
 import type { CampaignView, FormMeta, MapBootstrap } from './contracts.js';
-import type { RecordCreator } from './create.js';
+import { fieldsToForm, type RecordCreator } from './create.js';
 import type { Registrar } from './registration.js';
 import type { Manager } from './manage.js';
 import type { BotSettings } from './botSettings.js';
@@ -625,6 +625,13 @@ export function createHomeGroupsServer(deps: HomeGroupsDeps) {
   async function handleCreate(req: IncomingMessage, res: ServerResponse, what: string, sid: string | undefined): Promise<void> {
     const call = await readAuthedJson(req, res, sid);
     if (!call) return;
+    if (what === 'people' && (await deps.auth.roleOf(sid)) === 'registration') {
+      const form = fieldsToForm(call.body);
+      if (typeof form === 'string' || form.get('mdgStatus') !== 'join' || form.get('knownGroup')?.trim()) {
+        sendJson(res, 403, { error: 'forbidden', message: 'На стойке доступна только заявка на подбор группы.' });
+        return;
+      }
+    }
     const outcome = what === 'requests' ? await deps.creator.request(call.body, call.actor)
       : what === 'people' ? await deps.registrar.register(call.body, call.actor)
       : what === 'coordinators' ? await deps.manager.createCoordinator(call.body, call.actor)
@@ -1307,12 +1314,20 @@ export function createHomeGroupsServer(deps: HomeGroupsDeps) {
       isApi = path === '/api' || path.startsWith('/api/');
 
       if (path.startsWith('/group-form/') && deps.survey) {
+        if (process.env.GROUP_SURVEY_PILOT && req.headers['x-forwarded-proto'] !== 'https') {
+          if (method === 'GET') {
+            res.writeHead(302, { location: 'https://5.23.48.25' + path, 'cache-control': 'no-store' });
+            res.end();
+          } else sendText(res, 403, '');
+          return;
+        }
         res.setHeader('Referrer-Policy', 'no-referrer');
         res.setHeader('X-Robots-Tag', 'noindex, nofollow');
         if (method === 'GET' && path === '/group-form/app.js') {
           sendText(res, 200, surveyScript, { 'content-type': 'application/javascript; charset=utf-8' });
           return;
         }
+        if (method === 'GET' && path === '/group-form/register') { sendHtml(res,200,registerPage); return; }
         const intent = path === '/group-form/join' ? 'join' : path === '/group-form/open' ? 'open' : null;
         if (!intent) { sendText(res, 404, ''); return; }
         if (method === 'GET') { sendHtml(res, 200, surveyPage(intent === 'open')); return; }
@@ -1324,9 +1339,10 @@ export function createHomeGroupsServer(deps: HomeGroupsDeps) {
         catch { sendText(res, 400, ''); return; }
         if (typeof body?.key !== 'string') { sendText(res, 400, ''); return; }
         const check = body.data === null;
-        const status = await deps.survey(body.key, intent, body.data, check);
+        const receipt: Record<string,unknown> = {};
+        const status = await deps.survey(body.key, intent, body.data, check, receipt);
         if (status === 200 && !check) deps.invalidateViews?.();
-        sendJson(res, status, { ok: status === 200 });
+        sendJson(res, status, { ok: status === 200, ...receipt });
         return;
       }
       if (path === '/health') {

@@ -527,6 +527,7 @@ export function buildViewsWithPlan(
       slot: resolved.when.slot,
       street: streetOf(r).text,
       coords: coordsOf(streetOf(r).text),
+      transport: r.transport ?? null,
       rejectedGroupIds: [...(input.rejectedGroups?.get(r.id) ?? [])],
       avoidDays: resolved.when.avoidDays,
       avoidSlots: resolved.when.avoidSlots,

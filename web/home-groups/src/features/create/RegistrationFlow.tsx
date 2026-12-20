@@ -21,18 +21,30 @@ interface Registered {
  * странице нет ни «Отмены», ни «Готово», человек просто берёт следующего.
  */
 export function RegistrationFlow({
+  joinOnly = false,
   meta,
   onClose,
   onBusyChange,
   footnote,
 }: {
+  joinOnly?: boolean;
   meta: FormMeta;
   onClose?: () => void;
   onBusyChange?: (busy: boolean) => void;
   /** Строка внизу и формы, и результата. */
   footnote?: ReactNode;
 }) {
-  const spec = useMemo(() => registrationSpec(meta), [meta]);
+  const spec = useMemo(() => {
+    const form = registrationSpec(meta);
+    if (!joinOnly) return form;
+    return {
+      ...form,
+      intro: 'Заявка на подбор домашней группы',
+      fields: form.fields.filter((field) => !['mdgStatus', 'knownGroup', 'leaderName'].includes(field.name)),
+      initial: { ...form.initial, mdgStatus: 'join' },
+      hidden: { ...form.hidden, mdgStatus: 'join' },
+    };
+  }, [meta, joinOnly]);
   const [done, setDone] = useState<Registered | null>(null);
   // Новый ключ пересоздаёт форму целиком: проще и надёжнее, чем обнулять каждое поле и ошибки.
   const [round, setRound] = useState(0);

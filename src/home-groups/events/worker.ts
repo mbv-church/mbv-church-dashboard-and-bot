@@ -134,6 +134,20 @@ export class EventWorker {
       try { await lockCalendarEvent(client, job.event); }
       catch (error) { if (error instanceof EventError) return null; throw error; }
 
+      // Между подготовкой очереди и её обработкой человек мог изменить канал.
+      if (job.person.startsWith('u')) {
+        const mismatch = await client.query(
+          `SELECT 1 FROM users WHERE id = $1 AND material_channel IS NOT NULL AND material_channel <> $2`,
+          [job.person.slice(1), job.channel],
+        );
+        if (mismatch.rowCount) {
+          await client.query(
+            "UPDATE event_delivery_parts SET state = 'failed', error_code = 'address_changed' WHERE recipient_id = $1 AND position = $2 AND state = 'pending'",
+            [job.recipient, job.position],
+          );
+          return null;
+        }
+      }
       if (job.channel === 'max') {
         const { rowCount } = await client.query(
           "SELECT 1 FROM users WHERE platform = 'max' AND platform_user_id = $1 AND blocked_at IS NULL", [job.address],
