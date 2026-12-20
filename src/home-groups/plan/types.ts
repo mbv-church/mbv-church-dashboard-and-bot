@@ -56,7 +56,10 @@ export interface PlanGroup {
   isNew?: boolean;
 }
 
+export const TRANSPORT_LABEL = { walk: 'Пешком', transit: 'Общественный транспорт', car: 'На машине' } as const;
+
 export interface PlanRequest {
+  transport?: 'walk' | 'transit' | 'car' | null;
   id: number;
   fio: string;
   /**
@@ -65,7 +68,7 @@ export interface PlanRequest {
    */
   gender?: 'м' | 'ж' | null;
   ageRange: AgeRange;
-  /** Нормализованный район; null — не определился (заявка уходит человеку на уточнение). */
+  /** Если район неизвестен, заявку с транспортом можно подобрать по координатам. */
   district: string | null;
   place: string | null;
   /** Удобные дни и время суток: разбор текста человека (`parseHumanSchedule`) или правка координатора. */

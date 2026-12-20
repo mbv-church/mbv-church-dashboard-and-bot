@@ -24,7 +24,8 @@ export async function linkEventIdentity(db: Pool, body: unknown, actor: string) 
     if (rows[0]?.same) return { ok: true };
     if (rows.length) throw new EventError(409, 'У карточек уже есть несовместимые связи.');
     const existing = await client.query(
-      'SELECT 1 FROM event_registrations WHERE user_id = $1 UNION ALL SELECT 1 FROM event_person_emails WHERE person_ref = $2',
+      `SELECT 1 FROM event_registrations WHERE user_id = $1 UNION ALL SELECT 1 FROM event_person_emails WHERE person_ref = $2
+       UNION ALL SELECT 1 FROM users WHERE id = $1 AND material_channel IS NOT NULL`,
       [alias, 'u' + alias],
     );
     if (existing.rowCount) throw new EventError(409, 'У присоединяемой карточки уже есть история или почтовый контакт. Сначала сверите данные.');

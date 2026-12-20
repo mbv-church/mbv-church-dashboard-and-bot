@@ -4,6 +4,15 @@ import { diffSnapshots, inputSignature, inputSnapshot, parseSnapshot } from '../
 const base = { district: 'Приморский', ageRange: [25, 35] as [number, number], days: ['Пн' as const, 'Ср' as const], slot: 'вечер' as const, street: 'ул. Рылеева 32' };
 
 describe('отпечаток данных заявки', () => {
+  test('транспорт из анкеты меняет подбор и показывается при сравнении с прошлым снимком', () => {
+    const current = { ...base, transport: 'walk' as const };
+    expect(inputSignature(current)).not.toBe(inputSignature(base));
+    expect(inputSignature({ ...base, transport: null })).toBe(inputSignature(base));
+    expect(diffSnapshots(inputSnapshot(base), parseSnapshot(inputSnapshot(current))!)).toEqual([
+      { field: 'Транспорт', before: null, after: 'Пешком' },
+    ]);
+  });
+
   test('одни и те же данные дают один отпечаток, порядок дней и регистр улицы не важны', () => {
     expect(inputSignature(base)).toBe(inputSignature({ ...base, days: ['Ср', 'Пн'], street: '  УЛ. РЫЛЕЕВА 32 ' }));
   });

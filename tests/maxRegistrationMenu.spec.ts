@@ -39,14 +39,15 @@ function makeRouter(submit = false, audience = 'max:' + account, surveyPilot = a
   }), { maxMenuAudience: audience, maxMenuSubmissions: submit, surveyPilot, surveyOrigin: 'https://groups.example.org' });
 }
 
-test.each([account, '999', '', 'all'])('предпросмотр без заявки, профиль %s', async (pilot) => {
+test.each([account, '999', '', 'all'])('QR через MAX, профиль %s', async (pilot) => {
   const router = makeRouter(true, 'all', pilot);
-  await tap(router, 'max-menu:groups');
-  const urls = max.sent.at(-1)?.buttons?.flat().filter(b => b.kind === 'url').map(b => b.url);
-  expect(urls).toEqual(pilot === account ? ['https://groups.example.org/group-form/join?demo=1',
-    'https://groups.example.org/group-form/open?demo=1'] : []);
+  await router.handle({kind:'start',ctx:context(),payload:'webjoin'});
+  if (pilot === account) {
+    await tap(router,formData(CB.consentYes));
+    await router.handle({ kind: 'contact', ctx: context(), phone: '79001234567', isOwn: true, verifiedMaxPhone: true });
+    expect(max.sent.at(-1)?.buttons?.flat()[0]).toMatchObject({kind:'url',url:expect.stringContaining('/group-form/join#web')});
+  } else expect(max.sent.at(-1)?.text).toContain('только участникам проверки');
   expect((await db.query('SELECT 1 FROM requests')).rowCount).toBe(0);
-  expect(max.sent).toHaveLength(1);
   expect(telegram.sent).toHaveLength(0);
 });
 

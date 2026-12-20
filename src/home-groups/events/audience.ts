@@ -44,14 +44,17 @@ export async function resolveAudience(db: Pool | PoolClient, message: EventMessa
      )
      SELECT refs.ref AS "personRef", coalesce(u.full_name, p.full_name, refs.ref) AS name,
        CASE WHEN refs.ref IN (SELECT ref FROM excluded) THEN NULL
+         WHEN u.material_channel IS NOT NULL AND u.material_channel <> $7 THEN NULL
          WHEN $7 = 'max' AND max_account.blocked_at IS NULL AND max_account.chat_id <> '' THEN max_account.platform_user_id
-         WHEN $7 = 'email' AND max_account.platform_user_id IS NULL AND em.disabled_at IS NULL THEN em.email
+         WHEN $7 = 'email' AND (u.material_channel = 'email' OR max_account.platform_user_id IS NULL) AND em.disabled_at IS NULL THEN em.email
        END AS address,
        CASE WHEN refs.ref IN (SELECT ref FROM excluded) THEN 'Исключён вручную'
          WHEN u.id IS NULL AND p.id IS NULL THEN 'Карточка недоступна'
+         WHEN u.material_channel = 'email' AND $7 = 'max' THEN 'Выбрана электронная почта'
+         WHEN u.material_channel = 'max' AND $7 = 'email' THEN 'Выбран MAX'
          WHEN $7 = 'max' AND max_account.blocked_at IS NOT NULL THEN 'Бот заблокирован'
          WHEN $7 = 'max' AND (max_account.platform_user_id IS NULL OR max_account.chat_id = '') THEN 'Нет диалога MAX'
-         WHEN $7 = 'email' AND max_account.platform_user_id IS NOT NULL THEN 'Есть учётная запись MAX'
+         WHEN $7 = 'email' AND u.material_channel IS NULL AND max_account.platform_user_id IS NOT NULL THEN 'Есть учётная запись MAX'
          WHEN $7 = 'email' AND em.disabled_at IS NOT NULL THEN 'Письма отключены'
          WHEN $7 = 'email' AND em.email IS NULL THEN 'Нет разрешённого адреса'
        END AS reason,

@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { App } from '../../app/App';
-import { currentSearch, renderAt, stubFetchWithFixtures } from '../../test/render';
+import { renderAt, stubFetchWithFixtures } from '../../test/render';
 import { getPaths, getsOf, json, posts } from '../../test/calls';
 import { buildFormMeta } from '../../fixtures/formMeta';
 
@@ -11,14 +11,14 @@ afterEach(() => vi.unstubAllGlobals());
 const OK = () => json({ ok: true, id: 41, registrationNo: 7 });
 const PAGE = '/registration';
 
-test('QR открывает меню MAX и не отправляет заполненную форму стойки', async () => {
+test('QR открывает защищённую форму и не отправляет заполненную форму стойки', async () => {
   const user = userEvent.setup();
   const mock = await openPage();
   await user.type(fio(), 'Тест');
-  const summary = screen.getByText('QR-код для записи через MAX');
+  const summary = screen.getByText('QR-код для самостоятельной регистрации');
   await user.click(summary);
-  expect(screen.getByRole('link', { name: 'Открыть меню МБВ в MAX' }))
-    .toHaveAttribute('href', 'https://max.ru/id7802061138_bot?start=menu');
+  expect(screen.getByRole('link', { name: 'Открыть форму регистрации' }))
+    .toHaveAttribute('href', 'https://5.23.48.25/group-form/register');
   await user.click(summary);
   expect(fio()).toHaveValue('Тест');
   expect(posts(mock)).toHaveLength(0);
@@ -26,7 +26,7 @@ test('QR открывает меню MAX и не отправляет запол
 
 const fio = () => screen.getByRole('textbox', { name: 'ФИО' });
 const phone = () => screen.getByRole('textbox', { name: 'Телефон' });
-const status = () => screen.getByRole('combobox', { name: 'Малая группа' });
+const status = () => screen.queryByRole('combobox', { name: 'Малая группа' });
 const submit = () => screen.getByRole('button', { name: 'Зарегистрировать' });
 
 async function openPage(overrides: Parameters<typeof stubFetchWithFixtures>[0] = {}, url = PAGE) {
@@ -111,7 +111,6 @@ describe('страница /registration: регистрация', () => {
     const user = userEvent.setup();
     await user.type(fio(), 'Анна Петрова');
     await user.type(phone(), '+7 911 000 11 22');
-    await user.selectOptions(status(), 'facilitate');
     await user.click(submit());
     expect(await screen.findByText('Данные приняты')).toBeInTheDocument();
     expect(screen.queryByText(/Номер регистрации|Распечатать карточку|В рамках кампании/)).not.toBeInTheDocument();
@@ -132,7 +131,6 @@ describe('страница /registration: регистрация', () => {
     const user = userEvent.setup();
     await user.type(fio(), 'Анна Петрова');
     await user.type(phone(), '+7 911 000 11 22');
-    await user.selectOptions(status(), 'join');
     await user.click(submit());
     expect(await screen.findByText('В рамках кампании · Весенняя')).toBeInTheDocument();
     expect(fio()).toHaveValue('Анна Петрова');
@@ -152,13 +150,10 @@ describe('страница /registration: регистрация', () => {
     expect(posts(fetchMock)).toHaveLength(0);
   });
 
-  test('ответ про группу открывает дополнительные поля, как в окне приложения', async () => {
+  test('стойка сразу показывает поля подбора и не предлагает другие намерения', async () => {
     await openPage();
-    const user = userEvent.setup();
-    expect(screen.queryByRole('textbox', { name: 'Ведущий группы' })).not.toBeInTheDocument();
-    await user.selectOptions(status(), 'member');
-    expect(screen.getByRole('textbox', { name: 'Ведущий группы' })).toBeInTheDocument();
-    await user.selectOptions(status(), 'join');
+    expect(status()).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Домашняя группа, если уже выбрана' })).not.toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Ведущий группы' })).not.toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Район' })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Возраст' })).toBeInTheDocument();
@@ -169,7 +164,6 @@ describe('страница /registration: регистрация', () => {
     const user = userEvent.setup();
     await user.type(fio(), 'Анна Петрова');
     await user.type(phone(), '+7 911 000 11 22');
-    await user.selectOptions(status(), 'join');
     await user.click(submit());
     expect(await screen.findByText('Участник зарегистрирован.')).toBeInTheDocument();
     expect(screen.getByText('Номер регистрации №7')).toBeInTheDocument();
@@ -184,7 +178,7 @@ describe('страница /registration: регистрация', () => {
     await user.click(screen.getByRole('button', { name: 'Зарегистрировать ещё' }));
     expect(fio()).toHaveValue('');
     expect(phone()).toHaveValue('');
-    expect(status()).toHaveValue('');
+    expect(status()).not.toBeInTheDocument();
     expect(screen.queryByText('Участник зарегистрирован.')).not.toBeInTheDocument();
   });
 
@@ -200,22 +194,8 @@ describe('страница /registration: регистрация', () => {
 });
 
 describe('стойка: группа и наборы на той же странице', () => {
-  test('«Группа» открывает форму новой группы; после создания — код группы и «Завести ещё группу»', async () => {
-    const fetchMock = await openPage({ 'groups/create': () => json({ ok: true, id: 57 }) });
-    const user = userEvent.setup();
-    await user.click(within(await screen.findByRole('group', { name: 'Кого регистрируем' })).getByRole('button', { name: 'Группа' }));
-    expect(currentSearch().get('what')).toBe('group');
-    await user.type(await screen.findByRole('textbox', { name: 'ФИО ведущего' }), 'Ольга Крылова');
-    await user.type(screen.getByRole('textbox', { name: 'Адрес' }), 'Комендантский пр., 12');
-    await user.click(screen.getByRole('button', { name: 'Создать группу' }));
-    expect(await screen.findByText('Группа ДГ-0057 заведена.')).toBeInTheDocument();
-    expect(posts(fetchMock)).toEqual([{ path: 'groups/create', body: { fields: expect.objectContaining({ leader: 'Ольга Крылова', address: 'Комендантский пр., 12', direction: 'Основное служение' }) } }]);
-    await user.click(screen.getByRole('button', { name: 'Завести ещё группу' }));
-    expect(screen.getByRole('textbox', { name: 'ФИО ведущего' })).toHaveValue('');
-  });
-
-  test('вход «Стойка регистрации» регистрирует только участников: выбора «Группа» нет, и ?what=group его не открывает', async () => {
-    const fetchMock = await openPage({ me: () => json({ role: 'registration' }) }, `${PAGE}?what=group`);
+  test.each(['registration', 'admin', 'super'])('стойка для %s скрывает создание группы даже по ?what=group', async (role) => {
+    const fetchMock = await openPage({ me: () => json({ role }) }, `${PAGE}?what=group`);
     await waitFor(() => expect(getsOf(fetchMock, 'me')).toBeGreaterThan(0));
     expect(fio()).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Кого регистрируем' })).not.toBeInTheDocument();

@@ -1,8 +1,22 @@
 import { questions } from './groupSurvey.js';
 
+import { AGE_GROUPS, POLICY_URL } from '../core/texts.js';
+
+export const registerPage = `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Домашние группы МБВ</title><style>
+body{background:#f1effa;color:#242139;font:17px/1.5 system-ui;margin:0;padding:6vh 15px}
+main{max-width:500px;background:white;padding:28px;border-radius:18px;margin:auto;border-top:8px solid #6545b6}
+b{font-size:14px;color:#6246a8}h1{line-height:1.1;margin:16px 0}
+a{display:block;border-radius:12px;background:#6545b6;color:white;padding:16px 18px;margin-top:14px;text-decoration:none;font-weight:600}
+a+a{background:#eee9fc;color:#5137a2}small{display:block;margin-top:24px;color:#615975}</style>
+<main><b>МБВ · Регистрация</b><h1>Домашние группы</h1><p>Как вы хотите участвовать?</p>
+<a href="https://max.ru/id7802061138_bot?start=webjoin">Подобрать группу →</a>
+<a href="https://max.ru/id7802061138_bot?start=webopen">Открыть малую группу →</a>
+<small>Сейчас регистрация доступна Катализаторам и организатору проверки. Подтвердите номер в MAX, затем заполните анкету на сайте. Получать материалы можно в MAX или по почте.</small></main></html>`;
+
 export function surveyPage(open: boolean, preview = false) {
   const titles = ['Встречи', 'Немного о вас', 'Знакомство с церковью'];
-  const sets = [questions.slice(0,4), questions.slice(4,7), questions.slice(7)];
+  const sets = [questions.slice(0,5), questions.slice(5,8), questions.slice(8)];
   return `<!doctype html>
 <html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
@@ -26,34 +40,52 @@ button,a{font:inherit;font-weight:600;color:#5a399d;cursor:pointer}button{border
 .primary{background:#6441b5;color:white;margin-left:auto}button:disabled{opacity:.55;cursor:wait}
 [hidden]{display:none!important}#error{color:#a12a47;margin:14px 0}.privacy{padding:4px 10px} .result{padding:36px 28px}
 @media(max-width:520px){main{padding:12px 10px 36px}header,section,footer{padding:20px 17px}footer{padding:12px}button{padding:12px 14px}label{padding:10px 11px}}
+.entry{display:block;margin:14px 0 5px;font-size:15px;font-weight:600}
+.entry input,.entry select{display:block;width:100%;height:46px;font:inherit;font-weight:400;border:1px solid #ccc5df;border-radius:9px;padding:8px;background:white;margin-top:6px}
+.entry[hidden]{display:none}
 </style></head><body><main>
 <header><div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="#6545b6"/><path d="M6 15 16 7l10 8m-17-2v11h14V13m-7 11v-7" stroke="white" fill="none" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg>МБВ · Домашние группы</div>
 <h1>${open ? 'Открытие малой группы' : 'Пожелания к домашней группе'}</h1>
-<p>${preview ? 'Это пример анкеты. Ответы никуда не отправляются.' : 'Заявка уже принята. ' + (open ? 'Координатор позвонит вам, чтобы обсудить открытие группы.' : 'Распределитель позвонит вам, чтобы помочь с выбором группы.')}</p>
-<small>Все вопросы необязательны. Можно пропустить любой из них.</small>
+<p>${preview ? 'Это пример анкеты. Ответы никуда не отправляются.' : 'Откройте персональную ссылку из MAX.'}</p>
+<small>Обязательные поля отмечены звёздочкой. Остальные можно пропустить.</small>
 <div id="meter" hidden><div class="progress"><i></i><i></i><i></i></div><small id="stage" aria-live="polite"></small></div></header>
 <div id="result" class="result" role="status">Проверяем ссылку…</div>
-<form hidden autocomplete="off" method="post">
-${sets.map((set,i) => `<section hidden><h2 tabindex="-1">${titles[i]}</h2>${set.map(q => {
+<form novalidate hidden autocomplete="off" method="post">
+${sets.map((set,i) => `<section hidden><h2 tabindex="-1">${titles[i]}</h2>
+${i===0 ? `<fieldset id="identity" disabled hidden><legend>Ваши данные</legend>
+<small>Телефон и согласие на обработку данных подтверждены в MAX. <a href="${POLICY_URL}" target="_blank" rel="noopener">Политика обработки данных</a></small>
+<label class="entry">ФИО *<input required name="fio" maxlength="150" autocomplete="name"></label>
+<label class="entry">${open?'Улица, на которой будут встречи':'Ваша улица'} *<input required name="address" maxlength="200" placeholder="Например, Невский проспект"></label>
+<label class="entry">Возраст *<select required name="age"><option value="">Выберите возраст</option>${AGE_GROUPS.map(a=>'<option>'+a+'</option>').join('')}</select></label></fieldset>` : ''}
+${i===2 ? `<fieldset><legend>Куда присылать материалы? *</legend>
+<div class="options"><label><input required type="radio" name="channel" value="max">MAX</label><label><input type="radio" name="channel" value="email">Электронная почта</label></div>
+<label hidden class="entry">Электронная почта *<input type="email" disabled required name="email" maxlength="254"></label>
+<label><input type="checkbox" required name="agree" value="yes">Согласен получать материалы МБВ выбранным способом *</label></fieldset>` : ''}${set.map(q => {
   const title = open && q.open || q.title;
-  return `<fieldset><legend>${title}${q.many ? '<small>Можно выбрать несколько вариантов</small>' : ''}</legend>${q.options
-    ? `<div class="options ${q.key === 'days' ? 'days' : ''}">${q.options.map(v => `<label><input type="${q.many ? 'checkbox' : 'radio'}" name="${q.key}" value="${v}">${v}</label>`).join('')}</div>`
+  return `<fieldset><legend>${title}${q.key==='transport' ? ' *<small>'+q.hint+'</small>' : ''}${q.many ? '<small>Можно выбрать несколько вариантов</small>' : ''}</legend>${q.options
+    ? `<div class="options ${q.key === 'days' ? 'days' : ''}">${q.options.map(v => `<label><input ${q.key==="transport"?"required":""} type="${q.many ? 'checkbox' : 'radio'}" name="${q.key}" value="${v}">${v}</label>`).join('')}</div>`
     : `<textarea name="${q.key}" rows="2" aria-label="${title}" maxlength="500" placeholder="${q.hint}"></textarea>`}</fieldset>`;
 }).join('')}</section>`).join('')}
 <p id="error" role="alert" hidden></p>
 <footer><button type="button" id="back">Назад</button><button type="submit" class="primary">Далее</button></footer>
-<small class="privacy">Ответы увидит команда домашних групп МБВ. Не указывайте здесь телефон, адрес и данные других людей.</small></form>
+<small class="privacy">Ответы увидит команда домашних групп МБВ. В свободных ответах не указывайте телефон и данные других людей.</small></form>
 <noscript>Для заполнения анкеты включите JavaScript.</noscript>
 ${preview ? '<script>const preview=true;' + surveyScript + '</script>' : '<script src="/group-form/app.js"></script>'}</main></body></html>`;
 }
 
 export const surveyScript = `
 (() => {
-  const demo = (typeof preview !== 'undefined' && preview === true) ||
-    (!location.hash && new URLSearchParams(location.search).get('demo') === '1');
+  const demo = typeof preview !== 'undefined' && preview === true;
   if (demo) document.querySelector('header p').textContent = 'Тест без заявки. Ответы не сохраняются, уведомления не отправляются.';
   const key = location.hash.slice(1);
   const form = document.querySelector('form');
+  const web = key.startsWith('web');
+  const identity = document.querySelector('#identity');
+  identity.disabled = identity.hidden = !web;
+  const email = form.elements.email;
+  const syncMail = () => email.disabled = email.parentElement.hidden = form.elements.channel.value !== 'email';
+  form.addEventListener('change',syncMail);
+  let response = {};
   const sections = Array.from(form.querySelectorAll('section'));
   const result = document.querySelector('#result');
   const meter = document.querySelector('#meter');
@@ -84,15 +116,18 @@ export const surveyScript = `
   const send = async data => {
     if (demo) return 200;
     if (location.protocol !== 'https:') return 410;
-    if (!/^[a-f0-9]{64}$/.test(key)) return 410;
+    if (!/^(web)?[a-f0-9]{64}$/.test(key)) return 410;
     const res = await fetch(location.pathname,{ method:'POST', credentials:'omit', referrerPolicy:'no-referrer',
       headers:{'Content-Type':'application/json'}, body:JSON.stringify({key, data}) });
+    response = await res.json();
+    if (res.ok && !data && !demo) document.querySelector('header p').textContent =
+      web ? (location.pathname.endsWith('open') ? 'Хочу принимать группу у себя дома и вести встречи.' : 'После регистрации вам позвонит распределитель.') : 'Основная заявка уже принята.';
     return res.status;
   };
   back.onclick = () => show(page-1);
   form.querySelectorAll('fieldset').forEach(group => {
     const radios = group.querySelectorAll('input[type=radio]');
-    if (!radios.length) return;
+    if (!radios.length || radios[0].required) return;
     const clear = document.createElement('button');
     clear.type = 'button';
     clear.textContent = 'Снять выбор';
@@ -116,6 +151,7 @@ export const surveyScript = `
   };
   form.onsubmit = async e => {
     e.preventDefault();
+    for (const el of sections[page].querySelectorAll('input,select,textarea')) if (!el.reportValidity()) return;
     if (page < 2) return show(page+1);
     const data = {};
     for (const [k,v] of new FormData(form)) if (v.trim()) (data[k] ??= []).push(v.trim());
@@ -124,8 +160,15 @@ export const surveyScript = `
     back.disabled = button.disabled = true;
     try {
       const status = await send(data);
-      if(status === 200) { form.reset(); return finish('Спасибо! Ответы добавлены к вашей заявке. Можно закрыть страницу.'); }
+      if(status === 200) { form.reset(); return finish((web ? 'Заявка принята. Вам позвонит ' + (location.pathname.endsWith('open')?'координатор.':'распределитель.') : 'Спасибо! Ответы добавлены к вашей заявке.') + (response.number ? ' Регистрация №' + response.number : '')); }
       if(status === 410) return finish(closed);
+      if (status === 400 || status === 409) {
+        if (web) show(0);
+        error.textContent = response.error || 'Проверьте ФИО, название улицы, транспорт и способ связи.';
+        error.hidden = false;
+        error.scrollIntoView();
+        return;
+      }
       throw Error();
     } catch {
       error.textContent = 'Не удалось отправить ответы. Попробуйте ещё раз.';

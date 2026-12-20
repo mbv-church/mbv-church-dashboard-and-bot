@@ -242,7 +242,7 @@ export class EventRegistrations {
     });
   }
 
-  async intake(input: Intake): Promise<IntakeReceipt & { request: RequestWithUser | null }> {
+  async intake(input: Intake, transaction?: PoolClient): Promise<IntakeReceipt & { request: RequestWithUser | null }> {
     if (!/^[\w:-]{1,128}$/.test(input.submissionKey)) {
       throw new EventError(400, 'Не удалось определить отправку. Откройте форму заново.');
     }
@@ -252,7 +252,7 @@ export class EventRegistrations {
       answers, campaignOnly: Boolean(input.campaignOnly), groupName: input.groupName,
     })).digest('hex');
 
-    return eventTransaction(this.db, async (client) => {
+    const run = async (client: PoolClient) => {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
         JSON.stringify(['event-intake', scope, input.submissionKey]),
       ]);
@@ -311,7 +311,8 @@ export class EventRegistrations {
         [scope, input.submissionKey, fingerprint, JSON.stringify(result)],
       );
       return { ...result, request };
-    });
+    };
+    return transaction ? run(transaction) : eventTransaction(this.db, run);
   }
 
   async bot(program: string, user: number, draft: Draft) {

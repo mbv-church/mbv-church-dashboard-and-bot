@@ -6,7 +6,7 @@ import { useMe } from '../../shared/api/queries';
 import { ru } from '../../shared/i18n/ru';
 import { Button } from '../../shared/ui';
 import { KitsScreen } from '../kits/KitsScreen';
-import maxMenuQr from './max-menu.png';
+import registrationQr from './group-register.png';
 import styles from './Create.module.css';
 import { FormMetaContent } from './FormMetaGate';
 import { RecordForm } from './RecordForm';
@@ -24,19 +24,14 @@ const t = ru.standalone;
 type View = 'register' | 'kits';
 type What = 'person' | 'group';
 
-/**
- * «Стойка регистрации» — закрытое пространство для команды на месте, по отдельной ссылке: две вкладки — регистрация
- * (участника или новой группы) и выдача наборов. Вход с уровнем «Стойка регистрации» регистрирует только участников:
- * выбора «Группа» у него нет (и сервер такому входу группу создать не даст), пока уровень не известен — тоже нет. Ни шапки, ни остальных вкладок, ни поиска: в толпе люди не должны
- * путаться в разделах. Данные приложения здесь не запрашиваются — только справочники формы, а на вкладке «Наборы» —
- * её счётчики. Вкладка и что регистрируем запоминаются в адресе: обновили страницу — остались там же.
- * «Выйти» — обычная форма POST, как в шапке.
- */
+// Саму форму создания группы сохраняем для возможного возврата вкладки.
+const showGroupTab = false;
+
 export function RegistrationPage() {
   const [params, setParams] = useSearchParams();
   const view: View = params.get('view') === 'kits' ? 'kits' : 'register';
   const role = useMe().data?.role;
-  const canGroup = role === 'admin' || role === 'super';
+  const canGroup = showGroupTab && (role === 'admin' || role === 'super');
   const what: What = canGroup && params.get('what') === 'group' ? 'group' : 'person';
   const go = (next: { view?: View; what?: What }) => {
     const v = next.view ?? view;
@@ -90,16 +85,17 @@ export function RegistrationPage() {
             )}
             {what === 'person' && (
               <details className={styles.maxEntry}>
-                <summary>{t.maxQr}</summary>
-                <a href="https://max.ru/id7802061138_bot?start=menu" target="_blank" rel="noopener noreferrer">
-                  <img src={maxMenuQr} alt="" />
-                  {t.maxOpen}
+                <summary>QR-код для самостоятельной регистрации</summary>
+                <a href="https://5.23.48.25/group-form/register" target="_blank" rel="noopener noreferrer">
+                  <img src={registrationQr} alt="" />
+                  Открыть форму регистрации
                 </a>
+                <p>Регистрация по QR-коду пока доступна только Катализаторам и организатору пилота.</p>
               </details>
             )}
             <div className={styles.standaloneCard}>
               <FormMetaContent>
-                {(meta) => (what === 'group' ? <GroupFlow meta={meta} /> : <RegistrationFlow meta={meta} />)}
+                {(meta) => (what === 'group' ? <GroupFlow meta={meta} /> : <RegistrationFlow meta={meta} joinOnly />)}
               </FormMetaContent>
             </div>
           </>

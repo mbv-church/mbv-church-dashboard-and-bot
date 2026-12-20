@@ -4,7 +4,7 @@ import type { UserRow } from '../db/repos/users.repo.js';
 import type { Deps } from '../deps.js';
 import { UUID } from '../home-groups/events/contracts.js';
 import { canonicalEventUser } from '../home-groups/events/identity.js';
-import { createSurveyLink } from '../home-groups/groupSurvey.js';
+import { createSurveyLink, webLink, surveyAllowed } from '../home-groups/groupSurvey.js';
 import { myGroups, groupCards } from '../home-groups/events/myGroups.js';
 import { normalizePhone } from './phone.js';
 import { campaignGroupMembership } from '../home-groups/events/membership.js';
@@ -25,22 +25,12 @@ const BACK = [button('Главное меню', 'home')];
 const CLOSED = 'Запись на эту кампанию закрыта.';
 const ASK_STREET = 'На какой улице вы живёте? Укажите тип и название, например «ул. Рылеева» или «Невский проспект». Номер дома по желанию, квартира не нужна.';
 
-// Текстовая проверка полноты адреса. Название без типа допустимо вместе с домом.
-export function hasStreet(raw?: string): boolean {
-  const s = raw?.trim().toLowerCase().replace(/ё/g, 'е') ?? '';
-  if (!s || s.length > 200 || /[\r\n]/.test(s)) return false;
-  const street = /(?:^|[\s,])(?:ул(?:ица)?|просп(?:ект)?|пр-т|пр-кт|пр|пер(?:еулок)?|бульвар|б-р|шоссе|ш|наб(?:ережная)?|проезд|пр-д|пл(?:ощадь)?|аллея|линия|дорога|тракт|тупик|спуск|вал)(?=\.|[\s,]|$)\.?/iu;
-  const named = street.test(s);
-  const rest = s.replace(street, ' ').trim();
-  if (!/[а-яa-z]{2}/iu.test(rest) || /^(?:дом|д|нет|не знаю|не указано|центр)(?:[.,\s\d]*$)/iu.test(rest)) return false;
-  if (named) return true;
-  if (/(?:^|[\s,])(?:р-н|район|метро|м|ориентир|станция|ст|тц|жк|мкр|дом|город|г|спб|парк|площадка|центр)(?:[.\s,]|$)/iu.test(s.replace(/,?\s+дом\s+\d.*$/, ''))) return false;
-  return /[а-яa-z][\s,]+(?:д(?:ом)?\.?\s*)?\d+/iu.test(s);
-}
+import { hasStreet } from './street.js';
+export { hasStreet } from './street.js';
 
 const OPEN_STREET = 'На какой улице будут проходить встречи? Например, «ул. Рылеева». Дом по желанию, квартира не нужна.';
 type Campaign = Awaited<ReturnType<EventPrograms['openRegistration']>>;
-type Mode = 'match' | 'open' | 'campaign' | 'lookup';
+type Mode = 'webjoin' | 'webopen' | 'match' | 'open' | 'campaign' | 'lookup';
 
 interface MaxForm {
   key: string;
@@ -89,9 +79,9 @@ export class MaxRegistrationMenu {
     this.programs = new EventPrograms(deps.db);
   }
 
-  private surveyFor({ update }: MenuContext): string | undefined {
+  private async surveyFor({ update, user }: MenuContext) {
     if (!this.surveyOrigin || !/^https:\/\/[^\s/?#@]+\/?$/.test(this.surveyOrigin)) return;
-    if (!/^[1-9][0-9]{0,18}$/.test(this.surveyPilot) || update.ctx.platformUserId !== this.surveyPilot) return;
+    if (!/^[1-9][0-9]{0,18}$/.test(this.surveyPilot) || !await surveyAllowed(this.deps.db, user.id, this.surveyPilot)) return;
     if (update.ctx.platform !== 'max' || !update.ctx.maxEvent?.privateChat) return;
     return this.surveyOrigin.replace(/\/$/, '');
   }
@@ -110,7 +100,7 @@ export class MaxRegistrationMenu {
     const { rows } = await this.deps.db.query<{ data: MaxForm }>('SELECT data FROM max_menu_sessions WHERE user_id = $1', [id]);
     const data = rows[0]?.data;
     // Старый черновик записи в конкретную группу нельзя превращать в заявку на открытие.
-    return data && ['match', 'open', 'lookup', 'campaign'].includes(data.mode) ? data : undefined;
+    return data && ['webjoin','webopen','match', 'open', 'lookup', 'campaign'].includes(data.mode) ? data : undefined;
   }
 
   private async save(id: number, form: MaxForm): Promise<void> {
@@ -202,7 +192,7 @@ export class MaxRegistrationMenu {
     const { update } = context;
     const callback = update.kind === 'callback' && update.data.startsWith(PREFIX);
     const invited = update.kind === 'start' && update.payload?.startsWith(INVITE);
-    const start = update.kind === 'start' && (!update.payload || update.payload === 'menu');
+    const start = update.kind === 'start' && (!update.payload || update.payload === 'menu' || update.payload === 'webjoin' || update.payload === 'webopen');
     const legacy = update.kind === 'callback' &&
       /^(campaign:|campaign-confirm:|reg:|mdg:|age:|church2?:|menu:lead$|menu:ask$)/.test(update.data);
     if (!(callback || invited || start || legacy) || update.ctx.platform !== 'max') return false;
@@ -214,6 +204,12 @@ export class MaxRegistrationMenu {
       return true;
     }
     if (!await this.claim(context)) return true;
+    if (update.kind === 'start' && (update.payload === 'webjoin' || update.payload === 'webopen')) {
+      if (!this.submissions || !await this.surveyFor(context)) {
+        await this.reply(context, 'Регистрация через сайт пока доступна только участникам проверки.', [BACK]);
+      } else await this.begin(context, update.payload, await this.programs.openRegistration());
+      return true;
+    }
     if (legacy) {
       await this.showMain(context, 'Это кнопка прежней анкеты. Выберите раздел.');
       return true;
@@ -253,11 +249,6 @@ export class MaxRegistrationMenu {
         ];
         if (groups.length) rows.splice(2, 0, [button(groups.length === 1 ? 'Моя группа' : 'Мои группы', 'mine')]);
         else rows.splice(2, 0, [button('Найти мои группы по телефону', 'lookup')]);
-        const origin = this.surveyFor(context);
-        if (origin) rows.splice(-1, 0,
-          [{ kind: 'url', text: 'Тест без заявки · Подбор', url: origin + '/group-form/join?demo=1' }],
-          [{ kind: 'url', text: 'Тест без заявки · Открытие', url: origin + '/group-form/open?demo=1' }],
-        );
         await this.reply(context, 'Домашние группы', rows);
         return;
       }
@@ -342,7 +333,7 @@ export class MaxRegistrationMenu {
       const profile = await this.deps.users.findById(profileId) ?? context.user;
       const { fio, phone, address, age } = savedDraft(profile, {});
       const consent = Boolean(context.user.consent_at || profile.consent_at);
-      const draft: Draft = mode === 'lookup' ? { consent } : {
+      const draft: Draft = mode === 'lookup' || mode.startsWith('web') ? { consent } : {
         consent, fio, phone: consent ? phone : undefined,
         address: hasStreet(address) ? address : undefined,
         age: ageRange(age) ? age : undefined,
@@ -412,6 +403,15 @@ export class MaxRegistrationMenu {
         return this.listGroups(context, phone);
       }
       draft.phone = phone;
+    }
+    if (form.mode === 'webjoin' || form.mode === 'webopen') {
+      const origin = await this.surveyFor(context);
+      await close();
+      if (!origin || !this.submissions) return this.showMain(context);
+      const url = await webLink(this.deps.db, origin, context.user.id, form.mode === 'webjoin' ? 'join' : 'open', draft.phone);
+      return this.reply(context, 'Номер подтверждён. Заполните форму в течение 30 минут. Не пересылайте ссылку.', [
+        [{ kind: 'url', text: 'Продолжить регистрацию', url }], BACK,
+      ]);
     }
     if (!draft.fio) {
       if (input?.kind !== 'text' || form.state !== 'await_fio') return ask('await_fio', message(T.askFio));
@@ -610,7 +610,7 @@ export class MaxRegistrationMenu {
     let survey: string | undefined;
     if (result.request && (openGroup || joinGroup)) {
       try {
-        survey = await createSurveyLink(this.deps.db, this.surveyFor(context), result.request.id, openGroup ? 'open' : 'join');
+        survey = await createSurveyLink(this.deps.db, await this.surveyFor(context), result.request.id, openGroup ? 'open' : 'join', user.id);
       } catch {
         this.deps.logger.error('Не удалось создать ссылку на дополнительную анкету');
       }

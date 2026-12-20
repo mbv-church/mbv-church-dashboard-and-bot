@@ -379,7 +379,7 @@ function RecipientPicker({ audience, onChange, email, knownPeople }: { audience:
       <li key={person}>{kind === 'include' ? '+' : '−'} {known[person] ?? knownPeople?.find((row) => row.personRef === person)?.name ?? person}
         <button type="button" onClick={() => onChange({ ...audience, [kind]: audience[kind].filter((item) => item !== person) })}>Убрать</button></li>)}</ul>)}
     <label>Поиск в справочнике<input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Не меньше трёх букв" /></label>
-    <label className={styles.checkbox}><input type="checkbox" checked={without} onChange={(e) => setWithout(e.target.checked)} /> Без MAX</label>
+    <label className={styles.checkbox}><input type="checkbox" checked={without} onChange={(e) => setWithout(e.target.checked)} /> Без MAX или выбрали почту</label>
     <ul className={styles.list}>{people.data?.filter((p) => !without || !p.hasMax).map((person) => <li key={person.ref}>
       <span className={styles.personName}>{person.name}</span>
       <button type="button" aria-pressed={audience.include.includes(person.ref)} onClick={() => toggle('include', person)}>{audience.include.includes(person.ref) ? 'Добавлен' : 'Добавить'}</button>

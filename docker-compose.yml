@@ -124,6 +124,7 @@ services:
       # Внутри контейнера порт зафиксирован и не зависит от .env: env_file сюда
       # тоже попадает, а значение из environment его перекрывает. Так healthcheck
       # и правая часть публикации порта ниже всегда сходятся.
+      GROUP_SURVEY_PILOT: "${GROUP_SURVEY_PILOT:-}"
       HG_PORT: 8092
       TZ: ${TIMEZONE:-Europe/Moscow}
     volumes:
@@ -164,6 +165,7 @@ services:
   survey-https:
     profiles: [survey]
     image: nginx:stable-alpine
+    labels: {survey.routes: "registration-v2"}
     restart: unless-stopped
     entrypoint: ["sh", "/serve.sh"]
     ports:

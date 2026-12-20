@@ -76,18 +76,18 @@ if [ "${MAX_PUBLIC_CHECK:-}" = 1 ]; then
       const pilot = require("node:fs").readFileSync(0, "utf8");
       if (process.env.GROUP_SURVEY_PILOT !== pilot || !/^[1-9][0-9]{0,18}$/.test(pilot)) process.exit(1);
     '
-    echo "MAX: анкеты включены только для тестового профиля"
+    echo "MAX: анкеты включены для Катализаторов и личного профиля"
     docker compose --profile survey up -d survey-cert survey-https
     for n in $(seq 1 36); do
       if docker compose exec -T bot node -e '
         const ip = new URL(process.env.GROUP_SURVEY_URL).hostname;
         const req = require("node:https").get({
-          hostname: "survey-https", path: "/group-form/join", headers: {host: ip},
+          hostname: "survey-https", path: "/group-form/register", headers: {host: ip},
           checkServerIdentity: (_, cert) => require("node:tls").checkServerIdentity(ip, cert)
         }, res => {
           let body = "";
           res.on("data", chunk => body += chunk);
-          res.on("end", () => process.exit(res.statusCode === 200 && body.includes("/group-form/app.js") ? 0 : 1));
+          res.on("end", () => process.exit(res.statusCode === 200 && body.includes("start=webjoin") && body.includes("start=webopen") ? 0 : 1));
         });
         req.on("error", () => process.exit(1));
         setTimeout(() => process.exit(1), 4000);
