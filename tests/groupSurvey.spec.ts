@@ -30,6 +30,7 @@ test('анкета относится только к своей заявке, �
   const rows = await repo.forDashboard();
   expect(rows.find(x => x.id === a.id)?.survey_fields).toContainEqual({label:'Анкета · Увлечения',value:'Шахматы'});
   expect(rows.find(x => x.id === b.id)?.survey_fields).toBeNull();
+  expect(rows.find(x => x.id === b.id)?.transport).toBe('walk');
   const second = new URL((await createSurveyLink(db, origin, b.id, 'open'))!).hash.slice(1);
   await db.query("UPDATE group_questionnaires SET expires_at=now()-interval '1 minute'");
   expect(await send(second,'open',{days:['Пн']},false)).toBe(410);
@@ -49,7 +50,7 @@ test.each(['join','open'] as const)('QR %s: проверка роли, запи�
   await db.query('UPDATE staff SET active=false');
   expect(await send(key,intent,answers,false)).toBe(410);
   await db.query('UPDATE staff SET active=true');
-  expect(await send(key,intent,{...answers,transport:undefined},false)).toBe(400);
+  expect(await send(key,intent,{...answers,transport:['Другое']},false)).toBe(400);
   expect(await send(key,intent,answers,false)).toBe(200);
   expect(await send(key,intent,answers,false)).toBe(410);
   const rows=await db.query(`SELECT u.id, u.profession,u.material_channel,u.age,u.family_status,u.address_raw,q.transport,r.intake_intent
@@ -86,6 +87,19 @@ test.each(['user','person'])('по почте без MAX, %s: привязка �
   expect(await submit(token,'join',data,false)).toBe(410);
   const rows=await db.query('SELECT user_id,person_id FROM requests');
   expect(rows.rows).toEqual([{user_id:person?null:id,person_id:person?id:null}]);
+  expect((await new RequestsRepo(db).forDashboard())[0]?.transport).toBe('walk');
   expect((await db.query('SELECT person_ref,email FROM event_person_emails')).rows).toEqual([{person_ref:(person?'p':'u')+id,email:'test@example.org'}]);
   expect((await new RequestsRepo(db).forDashboard())[0]?.survey_fields).toContainEqual({label:'Анкета · Профессия',value:'Мастер'});
+});
+
+test.each([null,'transit'])('QR без дополнительных ответов сохраняет прежний транспорт %s',async transport=>{
+  const user=await seedUser(db,{id:'567',platform:'max'});
+  await db.query('UPDATE users SET transport=$1 WHERE id=$2',[transport,user]);
+  const key=new URL(await webLink(db,origin,user,'join','+79001112233')).hash.slice(1);
+  const send=groupSurvey(db,'567');
+  const data={fio:['Тест Тестов'],address:['Невский проспект'],age:['25-40'],channel:['max'],agree:['yes']};
+  expect(await send(key,'join',{...data,agree:[]},false)).toBe(400);
+  expect(await send(key,'join',data,false)).toBe(200);
+  expect((await db.query('SELECT transport FROM group_questionnaires')).rows).toEqual([{transport:null}]);
+  expect((await new RequestsRepo(db).forDashboard())[0]?.transport).toBe(transport);
 });

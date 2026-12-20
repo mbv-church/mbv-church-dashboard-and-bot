@@ -14,6 +14,7 @@ export interface WorkSubject {
   ageLabel: string | null;
   place: string | null;
   address: string | null;
+  transport?: RequestItem['transport'];
   schedule: string | null;
   hobby: string | null;
   profession: string | null;
@@ -50,6 +51,7 @@ export function subjectOfRequest(r: RequestItem): WorkSubject {
     profession: r.profession,
     family: r.family,
     familyKind: r.familyKind,
+    transport: r.transport,
     gender: r.gender,
     note: r.note,
     table: r.table,
@@ -75,6 +77,7 @@ export function subjectOfOther(o: OtherItem): WorkSubject {
     profession: o.profession,
     family: o.family,
     familyKind: o.familyKind,
+    transport: o.transport,
     note: o.note,
     table: o.table,
     responsible: o.responsible,

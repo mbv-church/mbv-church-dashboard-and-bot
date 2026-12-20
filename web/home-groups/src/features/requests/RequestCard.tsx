@@ -550,6 +550,7 @@ export function RequestCard({
           {r.ageLabel && <AgeTag>{r.ageLabel}</AgeTag>}
           <CommentPreview key={r.id} table={r.table} />
           <CardSummary
+            transport={r.transport}
             address={r.street ?? r.streetInfo.text}
             district={r.district}
             responsible={r.responsible}

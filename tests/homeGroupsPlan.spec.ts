@@ -298,6 +298,14 @@ describe('оценка совпадения: считается только п�
     expect(scoreOf(r, { ...g, coords: null })).toBe(scoreOf(car, { ...g, coords: null }));
   });
 
+  test('пропуск транспорта сохраняет прежние варианты, оценки и причины подбора', () => {
+    const legacy = request({ street: 'ул. Рылеева', coords: { lat: 60, lon: 30 } });
+    const groups = [group({ street: 'ул. Садовая', coords: { lat: 60.04, lon: 30 } })];
+    const before = planFor([legacy], groups).entries.get(legacy.id);
+    expect(before?.kind).toBe('proposal');
+    expect(planFor([{ ...legacy, transport: null }], groups).entries.get(legacy.id)).toEqual(before);
+  });
+
   test('без района подбираем по координатам только в пределах выбранного транспорта', () => {
     const r = request({ district: null, street: 'ул. Рылеева', coords: { lat: 60, lon: 30 }, transport: 'walk' });
     const remote = group({ street: 'ул. Садовая', coords: { lat: 60.04, lon: 30 } });

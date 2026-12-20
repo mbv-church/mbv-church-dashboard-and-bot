@@ -1,3 +1,4 @@
+import type { Transport } from '../../core/transport.js';
 import type { Pool, PoolClient } from 'pg';
 import type { FamilyKind } from '../../core/family.js';
 
@@ -21,22 +22,23 @@ export interface ContactPatch {
    * показывают подсказкой. null — «не указано».
    */
   familyKind?: FamilyKind | null;
+  transport?: Transport | null;
   /** Комментарий: у регистрации это `admin_comment` человека, у заявки — её собственный `note`. */
   note?: string | null;
 }
 export type ContactField = keyof ContactPatch;
 
-export const CONTACT_FIELDS: readonly ContactField[] = ['fio', 'phone', 'age', 'place', 'address', 'schedule', 'hobby', 'profession', 'family', 'familyKind', 'note'];
+export const CONTACT_FIELDS: readonly ContactField[] = ['fio', 'phone', 'age', 'place', 'address', 'schedule', 'hobby', 'profession', 'family', 'familyKind', 'transport', 'note'];
 
 /** Колонки регистрации. Возраст — текстом, а «место» хранится в `location`. */
 const USER_COLUMNS: Record<ContactField, string> = {
   fio: 'full_name', phone: 'phone', age: 'age', place: 'location', address: 'address_raw', schedule: 'schedule_raw',
-  hobby: 'hobby', profession: 'profession', family: 'family_status', familyKind: 'family_kind', note: 'admin_comment',
+  hobby: 'hobby', profession: 'profession', family: 'family_status', familyKind: 'family_kind', transport: 'transport', note: 'admin_comment',
 };
 /** Колонки карточки в «Людях». Комментарий карточки — её `note`. */
 const PERSON_COLUMNS: Record<ContactField, string> = {
   fio: 'full_name', phone: 'phone', age: 'age', place: 'place', address: 'address', schedule: 'schedule',
-  hobby: 'hobby', profession: 'profession', family: 'family_status', familyKind: 'family_kind', note: 'note',
+  hobby: 'hobby', profession: 'profession', family: 'family_status', familyKind: 'family_kind', transport: 'transport', note: 'note',
 };
 
 const keysOf = (patch: ContactPatch): ContactField[] => CONTACT_FIELDS.filter((k) => patch[k] !== undefined);

@@ -30,6 +30,7 @@ describe('скрытые контакты заявки', () => {
     await user.click(within(card).getByRole('button', { name: /^Править данные/ }));
     const dialog = await screen.findByRole('dialog', { name: /Правка данных|Править/ });
     expect(within(dialog).getByRole('textbox', { name: 'ФИО' })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('combobox', { name: 'Транспорт' })).not.toBeInTheDocument();
     for (const name of ['Телефон', 'Улица и дом', 'Хобби', 'Профессия']) expect(within(dialog).queryByRole('textbox', { name })).not.toBeInTheDocument();
     expect(dialog).toHaveTextContent('видны тому, у кого заявка «в работе»');
   });

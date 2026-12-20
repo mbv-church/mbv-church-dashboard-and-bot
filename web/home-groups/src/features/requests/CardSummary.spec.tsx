@@ -14,9 +14,10 @@ const rowOf = (root: HTMLElement, label: string) => within(root).getByText(label
 
 describe('CardSummary: сводка в шапке', () => {
   test('адрес с районом, ответственный и время — строками', () => {
-    render(<CardSummary address="Малая Бухарестская, 12" district="Фрунзенский" responsible="Анна Л." schedule="вт вечером" />);
+    render(<CardSummary address="Малая Бухарестская, 12" district="Фрунзенский" transport="transit" responsible="Анна Л." schedule="вт вечером" />);
     const s = screen.getByRole('group', { name: 'Сводка' });
     expect(rowOf(s, 'Адрес')).toHaveTextContent('Малая Бухарестская, 12 · Фрунзенский');
+    expect(rowOf(s, 'Транспорт')).toHaveTextContent('На общественном транспорте');
     expect(rowOf(s, 'Ответственный')).toHaveTextContent('Анна Л.');
     expect(rowOf(s, 'Время')).toHaveTextContent('вт вечером');
   });
@@ -26,6 +27,7 @@ describe('CardSummary: сводка в шапке', () => {
     const s = screen.getByRole('group', { name: 'Сводка' });
     expect(rowOf(s, 'Адрес')).toHaveTextContent('адрес не указан');
     expect(rowOf(s, 'Ответственный')).toHaveTextContent('не назначен');
+    expect(within(s).queryByText('Транспорт')).not.toBeInTheDocument();
     expect(within(s).queryByText('Время')).not.toBeInTheDocument();
   });
 

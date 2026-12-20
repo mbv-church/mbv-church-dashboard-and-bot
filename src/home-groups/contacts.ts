@@ -1,3 +1,4 @@
+import { parseTransport, TRANSPORT_ERROR } from '../core/transport.js';
 import { FAMILY_KINDS, type FamilyKind } from '../core/family.js';
 import { normalizePhone } from '../core/phone.js';
 import { CONTACT_FIELDS, type ContactPatch, type ContactsRepo } from '../db/repos/contacts.repo.js';
@@ -11,7 +12,7 @@ type Fail = { ok: false; error: ActionError['error']; message: string };
 export type ContactOutcome = { ok: true } | Fail;
 const bad = (message: string): Fail => ({ ok: false, error: 'bad_request', message });
 
-const LIMITS: Record<(typeof CONTACT_FIELDS)[number], number> = { fio: 200, phone: 40, age: 60, place: 200, address: 200, schedule: 200, hobby: 200, profession: 200, family: 200, familyKind: 10, note: 1000 };
+const LIMITS: Record<(typeof CONTACT_FIELDS)[number], number> = { fio: 200, phone: 40, age: 60, place: 200, address: 200, schedule: 200, hobby: 200, profession: 200, family: 200, familyKind: 10, transport: 10, note: 1000 };
 const KEY = /^([ur])(\d{1,15})$/;
 
 export const FAMILY_KIND_ERROR = 'Семейное положение — «холост / не замужем», «женат / замужем» или не указано.';
@@ -40,6 +41,10 @@ export function parseContactPatch(body: unknown): ContactPatch | string {
     if (k === 'fio') {
       if (t === '') return 'ФИО не может быть пустым.';
       out.fio = t;
+    } else if (k === 'transport') {
+      const transport = parseTransport(t);
+      if (transport === undefined) return TRANSPORT_ERROR;
+      out.transport = transport;
     } else if (k === 'familyKind') {
       const kind = parseFamilyKind(t);
       if (kind === undefined) return FAMILY_KIND_ERROR;

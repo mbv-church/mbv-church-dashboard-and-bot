@@ -79,7 +79,7 @@ export const questions: Question[] = [
 function validate(input: unknown) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return;
   const fields = Object.entries(input);
-  if (!fields.length || fields.length > questions.length) return;
+  if (fields.length > questions.length) return;
   const answers: {label: string; value: string}[] = [];
   for (const [key, values] of fields) {
     const q = questions.find(x => x.key === key);
@@ -126,7 +126,7 @@ export function groupSurvey(db: Pool, pilot = process.env.GROUP_SURVEY_PILOT) {
         const contact = verified?.email ?? one(email);
         if (web && via !== (mail ? 'email' : 'max')) return 400;
         if (mail && (one(consent)!=='yes' || !normalizePhone(one(phone)) || one(email))) return 400;
-        if (!answers || !travel || one(agree)!=='yes' || (via!=='email' && via!=='max') ||
+        if (!answers || one(agree)!=='yes' || (via!=='email' && via!=='max') ||
             (via==='email' && !validPreferenceEmail(contact))) return 400;
         const schedule = [fields.days,fields.time].flat().filter(Boolean).join(', ') || null;
         const id = row.user_id;
@@ -157,9 +157,9 @@ export function groupSurvey(db: Pool, pilot = process.env.GROUP_SURVEY_PILOT) {
         const table = person ? 'persons' : 'users';
         const timing = person ? 'schedule' : 'schedule_raw';
         await client.query(`UPDATE ${table} SET hobby=coalesce($2,hobby),profession=coalesce($3,profession),
-          family_status=coalesce($4,family_status),${timing}=coalesce($5,${timing})
+          family_status=coalesce($4,family_status),${timing}=coalesce($5,${timing}),transport=coalesce($6,transport)
           WHERE id=$1`,[id,one(fields.hobby)||null,one(fields.job)||null,
-            family && family!=='Предпочитаю не отвечать' ? family : null,schedule]);
+            family && family!=='Предпочитаю не отвечать' ? family : null,schedule,travel ?? null]);
         if (!person && schedule && intent==='open') await client.query('SELECT sync_potential_group($1)',[id]);
         answers.push({label:'Анкета · Материалы',value:via==='max'?'MAX':'Электронная почта'});
         await client.query(`UPDATE group_questionnaires SET answers=$2,transport=$3,fields=$4,submitted_at=now()

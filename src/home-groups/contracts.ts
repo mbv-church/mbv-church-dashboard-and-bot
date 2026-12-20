@@ -474,6 +474,7 @@ export interface RequestItem {
   family: string | null;
   /** Семейное положение вариантом (миграция 070); `family` остаётся исходным текстом и показывается подсказкой. */
   familyKind: FamilyKind | null;
+  transport?: 'walk' | 'transit' | 'car' | null;
   /** Заявка как она пришла: что человек заполнил сам, в порядке показа. */
   original: OriginalField[];
   /** Куда человека утвердили (для bucket = done). */
@@ -1113,6 +1114,7 @@ export interface OtherItem {
   family: string | null;
   /** Семейное положение вариантом (миграция 070); `family` остаётся исходным текстом и показывается подсказкой. */
   familyKind: FamilyKind | null;
+  transport?: 'walk' | 'transit' | 'car' | null;
   cancelReason: string | null;
   original: OriginalField[];
   table: RequestTableFields;
@@ -1381,6 +1383,7 @@ export interface MemberAddBody {
   newPerson?: {
     fio: string; phone?: string | null; age?: string | null; place?: string | null; note?: string | null;
     address?: string | null; schedule?: string | null; hobby?: string | null; profession?: string | null; family?: string | null;
+    transport?: 'walk' | 'transit' | 'car' | null;
   };
   /** Дата вступления, 2026-09-01, не из будущего. */
   joinedOn?: string | null;
@@ -1561,6 +1564,7 @@ export interface PersonItem {
   family: string | null;
   /** Семейное положение вариантом (миграция 070); `family` остаётся исходным текстом и показывается подсказкой. */
   familyKind: FamilyKind | null;
+  transport?: 'walk' | 'transit' | 'car' | null;
   /** Родственники (связи миграции 071) — с обеих сторон, степенью «кем он приходится этому человеку». */
   relatives: PersonRelative[];
   /** Возможные родственники — подсказки «Связать»; сами не связываются. */

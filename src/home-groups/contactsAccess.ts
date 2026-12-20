@@ -60,7 +60,7 @@ export function seesChamberContacts(viewer: Viewer, coordinator: string | null):
 
 // ── заявки ─────────────────────────────────────────────────────────────────
 
-const HIDDEN_ORIGINAL = new Set(['Улица и дом']);
+const HIDDEN_ORIGINAL = new Set(['Улица и дом', 'Транспорт', 'Анкета · Транспорт']);
 const maskOriginal = (rows: RequestItem['original']): RequestItem['original'] =>
   rows.filter((f) => !HIDDEN_ORIGINAL.has(f.label)).map((f) => (f.label === 'Телефон' ? { ...f, value: maskPhone(f.value) ?? '' } : f))
     .filter((f) => f.value !== '');
@@ -75,14 +75,14 @@ function maskRequest(r: RequestItem): RequestItem {
     hobby: null,
     profession: null,
     family: null,
-    familyKind: null,
+    transport: null, familyKind: null,
     original: maskOriginal(r.original),
     contactsHidden: true,
   };
 }
 
 function maskOther(o: OtherItem): OtherItem {
-  return { ...o, phone: maskPhone(o.phone), address: null, hobby: null, profession: null, family: null, familyKind: null, original: maskOriginal(o.original), contactsHidden: true };
+  return { ...o, phone: maskPhone(o.phone), address: null, hobby: null, profession: null, family: null, transport: null, familyKind: null, original: maskOriginal(o.original), contactsHidden: true };
 }
 
 /** Заявки и обращения для вошедшего: чужие и ничьи — без контактов. */
@@ -154,7 +154,7 @@ export function groupsFor(view: GroupsView, viewer: Viewer, requests: RequestsVi
 // ── люди ───────────────────────────────────────────────────────────────────
 
 function maskPerson(p: PersonItem, keepPhone = false): PersonItem {
-  return { ...p, phone: keepPhone ? p.phone : maskPhone(p.phone), address: null, addressGeo: null, hobby: null, profession: null, family: null, familyKind: null, relativeHints: [], contactsHidden: true };
+  return { ...p, phone: keepPhone ? p.phone : maskPhone(p.phone), address: null, addressGeo: null, hobby: null, profession: null, family: null, transport: null, familyKind: null, relativeHints: [], contactsHidden: true };
 }
 
 /** Справочник людей: открыты люди из своих заявок и из состава своих групп (как координатора). */

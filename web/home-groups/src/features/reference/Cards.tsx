@@ -272,6 +272,7 @@ export function PersonCard({ p, onClose, beside = false }: { p: PersonItem; onCl
     { label: 'Район', value: orNone(p.district) },
     // Подбор идёт сначала по адресу, а если он не заполнен — по району, метро или ориентиру.
     { label: 'Адрес', value: p.address ? (p.addressGeo === 'found' ? `${p.address} · ${ru.reference.geoFound}` : p.addressGeo === 'missing' ? `${p.address} · ${ru.reference.geoMissing}` : p.address) : noValue },
+    ...(!p.contactsHidden ? [{ label: ru.contact.fields.transport, value: p.transport ? ru.contact.transportLabels[p.transport] : noValue }] : []),
     { label: 'Район, метро, ориентир', value: orNone(p.place) },
     { label: ru.contact.fields.schedule, value: orNone(p.schedule) },
     { label: ru.contact.fields.hobby, value: orNone(p.hobby) },

@@ -1,4 +1,4 @@
-import type { FamilyKind, RequestTableFields } from '@contracts';
+import type { FamilyKind, PersonItem, RequestTableFields } from '@contracts';
 import { familyOptionLabels } from '../../entities/family';
 import { formatPhone } from '../../entities/format';
 import { requestComment } from '../../entities/requestComment';
@@ -17,6 +17,7 @@ export interface ContactValues {
   ageLabel: string | null;
   place: string | null;
   address: string | null;
+  transport?: PersonItem['transport'];
   schedule: string | null;
   hobby: string | null;
   profession: string | null;
@@ -33,7 +34,7 @@ export interface ContactValues {
 }
 
 /** Поля, которых при скрытых контактах в форме нет: сервер их не прислал. */
-const HIDDEN_CONTACT_FIELDS: ReadonlySet<string> = new Set(['phone', 'address', 'hobby', 'profession', 'family', 'familyKind']);
+const HIDDEN_CONTACT_FIELDS: ReadonlySet<string> = new Set(['phone', 'address', 'transport', 'hobby', 'profession', 'family', 'familyKind']);
 
 /**
  * Семейное положение в форме правки — выбор, а не текст (миграция 070): «не указано», «холост / не замужем»,
@@ -72,6 +73,11 @@ export function contactEditSpec(v: ContactValues): EditSpec {
   const t = v.table;
   // В правке текст семейного положения заменён выбором варианта (в форме добавления человека он остаётся текстом).
   const fields = CONTACT_FIELD_DEFS.map((d) => (d.name === 'family' ? familyKindField(v) : d));
+  fields.splice(fields.findIndex(d => d.name === 'address') + 1, 0, {
+    name: 'transport', label: f.transport, kind: 'select', wide: true,
+    options: Object.keys(ru.contact.transportLabels), labels: ru.contact.transportLabels,
+    emptyLabel: ru.contact.transportUnknown,
+  });
   return {
     fields: v.contactsHidden ? fields.filter((x) => !HIDDEN_CONTACT_FIELDS.has(x.name)) : fields,
     buildBody: t && (({ note, ...fields }) => note === undefined ? { fields } : {
@@ -84,6 +90,7 @@ export function contactEditSpec(v: ContactValues): EditSpec {
       age: v.ageLabel ?? '',
       place: v.place ?? '',
       address: v.address ?? '',
+      transport: v.transport ?? '',
       schedule: v.schedule ?? '',
       hobby: v.hobby ?? '',
       profession: v.profession ?? '',

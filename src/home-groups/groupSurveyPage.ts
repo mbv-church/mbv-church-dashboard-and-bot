@@ -78,8 +78,8 @@ ${i===0 ? `<fieldset><legend>Получение материалов *</legend><
 <label hidden class="entry">Электронная почта *<input type="email" disabled required name="email" maxlength="254"></label>
 </div><label><input type="checkbox" required name="agree" value="yes">Согласен получать материалы МБВ выбранным способом *</label></fieldset>` : ''}${set.map(q => {
   const title = open && q.open || q.title;
-  return `<fieldset><legend>${title}${q.key==='transport' ? ' *<small>'+q.hint+'</small>' : ''}${q.many ? '<small>Можно выбрать несколько вариантов</small>' : ''}</legend>${q.options
-    ? `<div class="options ${q.key === 'days' ? 'days' : ''}">${q.options.map(v => `<label><input ${q.key==="transport"?"required":""} type="${q.many ? 'checkbox' : 'radio'}" name="${q.key}" value="${v}">${v}</label>`).join('')}</div>`
+  return `<fieldset><legend>${title}${q.key==='transport' ? '<small>Необязательно. '+q.hint+'</small>' : ''}${q.many ? '<small>Можно выбрать несколько вариантов</small>' : ''}</legend>${q.options
+    ? `<div class="options ${q.key === 'days' ? 'days' : ''}">${q.options.map(v => `<label><input type="${q.many ? 'checkbox' : 'radio'}" name="${q.key}" value="${v}">${v}</label>`).join('')}</div>`
     : `<textarea name="${q.key}" rows="2" aria-label="${title}" maxlength="500" placeholder="${q.hint}"></textarea>`}</fieldset>`;
 }).join('')}</section>`).join('')}
 <p id="error" role="alert" hidden></p>
