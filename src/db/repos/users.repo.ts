@@ -1,3 +1,4 @@
+import type { Transport } from '../../core/transport.js';
 import type { Pool, PoolClient } from 'pg';
 import type { MdgStatus, ProfilePatch } from '../../core/fsm.js';
 import type { PlatformName } from '../../core/platform.js';
@@ -116,6 +117,7 @@ export interface RegisteredParticipant {
   hobby: string | null;
   profession: string | null;
   family: string | null;
+  transport?: Transport | null;
   /** Семейное положение вариантом (миграция 070): 'single', 'married'; null — не указано. */
   family_kind: 'single' | 'married' | null;
   /** Комментарий служителя к человеку (`admin_comment`). */
@@ -543,7 +545,7 @@ export class UsersRepo {
               coalesce(r.registered_at, u.registered_at, u.intake_at) AS registered_at, u.chat_id <> '' AS has_chat,
               CASE WHEN r.id IS NULL THEN u.kit_issued_at ELSE k.issued_at END AS kit_issued_at,
               u.age, u.location, u.address_raw AS address, u.schedule_raw AS schedule,
-              u.hobby, u.profession, u.family_status AS family, u.family_kind, u.admin_comment AS note, u.leader_name, u.preferred_contact, u.platform
+              u.hobby, u.profession, u.family_status AS family, u.family_kind, u.transport, u.admin_comment AS note, u.leader_name, u.preferred_contact, u.platform
          FROM users u LEFT JOIN LATERAL (SELECT r.* FROM event_registrations r JOIN event_programs p ON p.id = r.program_id
            WHERE u.id = r.user_id AND p.deleted_at IS NULL ORDER BY r.registered_at DESC LIMIT 1) r ON true
          LEFT JOIN event_kit_issues k ON k.registration_id = r.id AND k.undone_at IS NULL

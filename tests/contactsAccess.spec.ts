@@ -22,12 +22,12 @@ const groupsView = (...items: GroupItem[]): GroupsView => ({ generatedAt: 'g', i
 const request = (over: Partial<RequestItem>): RequestItem => ({
   id: 10, fio: 'Пётр Ищущий', phone: '+7 911 555-00-11', district: 'Приморский', place: 'м. Беговая', responsible: null,
   street: 'Савушкина 5', streetInfo: { text: 'Савушкина 5', source: 'анкета' }, streetGeo: 'found',
-  hobby: 'бег', profession: 'повар', family: 'женат', familyKind: 'married', contactsHidden: false, finalGroup: null,
-  original: [{ label: 'ФИО', value: 'Пётр Ищущий' }, { label: 'Телефон', value: '+7 911 555-00-11' }, { label: 'Улица и дом', value: 'Савушкина 5' }],
+  hobby: 'бег', profession: 'повар', family: 'женат', familyKind: 'married', transport: 'car', contactsHidden: false, finalGroup: null,
+  original: [{ label: 'ФИО', value: 'Пётр Ищущий' }, { label: 'Телефон', value: '+7 911 555-00-11' }, { label: 'Улица и дом', value: 'Савушкина 5' }, { label: 'Анкета · Транспорт', value: 'На машине' }],
   ...over,
 } as RequestItem);
 const other = (over: Partial<OtherItem>): OtherItem => ({
-  id: 20, fio: 'Ольга Ведущая', phone: '+7 921 777-88-99', address: 'Невский 1', hobby: null, profession: null, family: 'холост', familyKind: 'single',
+  id: 20, fio: 'Ольга Ведущая', phone: '+7 921 777-88-99', address: 'Невский 1', hobby: null, profession: null, family: 'холост', familyKind: 'single', transport: 'walk',
   responsible: null, original: [], contactsHidden: false, ownGroup: null, ...over,
 } as OtherItem);
 const requestsView = (items: RequestItem[], others: OtherItem[] = []): RequestsView => ({ items, others } as RequestsView);
@@ -51,7 +51,7 @@ describe('заявки', () => {
     for (const r of [nobodys!, alien!]) {
       expect(r).toMatchObject({
         fio: 'Пётр Ищущий', district: 'Приморский', place: 'м. Беговая', phone: '… 00-11', street: null, streetGeo: null,
-        hobby: null, profession: null, family: null, familyKind: null, contactsHidden: true, streetInfo: { text: null },
+        hobby: null, profession: null, family: null, familyKind: null, transport: null, contactsHidden: true, streetInfo: { text: null },
       });
       // «Как пришла» тоже без улицы, а телефон в ней замаскирован.
       expect(r.original).toEqual([{ label: 'ФИО', value: 'Пётр Ищущий' }, { label: 'Телефон', value: '… 00-11' }]);
@@ -62,7 +62,7 @@ describe('заявки', () => {
     const view = requestsView([], [other({ responsible: 'Галя' }), other({ id: 21, responsible: null })]);
     const [mine, nobodys] = requestsFor(view, person('Галя', 'coordinator')).others;
     expect(mine!.contactsHidden).toBe(false);
-    expect(nobodys).toMatchObject({ phone: '… 88-99', address: null, family: null, familyKind: null, contactsHidden: true });
+    expect(nobodys).toMatchObject({ phone: '… 88-99', address: null, family: null, familyKind: null, transport: null, contactsHidden: true });
   });
 
   test('лидеры, старший распределитель, полный и общий вход видят всё', () => {
@@ -124,7 +124,7 @@ describe('группы', () => {
 describe('люди', () => {
   const p = (over: Partial<PersonItem>): PersonItem => ({
     key: 'u1', fio: 'Мария', phone: '+7 999 123-45-67', address: 'Юкки', addressGeo: 'found', hobby: 'бег', profession: 'врач',
-    family: 'замужем', familyKind: 'married', groups: [], requestId: null, contactsHidden: false, ...over,
+    family: 'замужем', familyKind: 'married', transport: 'car', groups: [], requestId: null, contactsHidden: false, ...over,
   } as PersonItem);
   const people = (...items: PersonItem[]): PeopleView => ({ generatedAt: 'g', items });
 
@@ -140,7 +140,7 @@ describe('люди', () => {
     expect(out[0]).toEqual(fromMyRequest);
     expect(out[1]).toEqual(inMyGroup);
     expect(out[2]).toMatchObject({
-      fio: 'Мария', phone: '… 45-67', address: null, addressGeo: null, hobby: null, profession: null, family: null, familyKind: null, contactsHidden: true,
+      fio: 'Мария', phone: '… 45-67', address: null, addressGeo: null, hobby: null, profession: null, family: null, familyKind: null, transport: null, contactsHidden: true,
     });
   });
 

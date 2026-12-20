@@ -160,3 +160,31 @@ describe('семейное положение вариантом (миграци
     expect(await members.updatePerson(id, { fields: { familyKind: 'x' } }, 'тест')).toMatchObject({ ok: false });
   });
 });
+
+describe('Транспорт', () => {
+  test('правка из карточки и заявки меняет одно поле, пустое значение очищает его', async () => {
+    const u = await seedUser();
+    const r = await seedRequest(u);
+    const repo = new PlacementRepo(db);
+    const read = async () => (await db.query('SELECT transport FROM users WHERE id = $1', [u])).rows[0].transport;
+    expect(await svc().update('u' + u, { fields: { transport: 'transit' } }, 'тест')).toEqual({ ok: true });
+    expect(await read()).toBe('transit');
+    expect(await repo.editRequest(r, { transport: 'car' }, 'тест')).toEqual({ ok: true });
+    expect(await repo.editRequest(r, { transport: 'invalid' }, 'тест')).toMatchObject({ ok: false, error: 'bad_request' });
+    expect(await read()).toBe('car');
+    expect(await svc().update('u' + u, { fields: { transport: '' } }, 'тест')).toEqual({ ok: true });
+    expect(await read()).toBeNull();
+  });
+
+  test('ручная карточка сохраняет способ при правке других полей и допускает явную очистку', async () => {
+    const repo = new MembersRepo(db);
+    const members = createMembers({ members: repo, audit: new AuditRepo(db) });
+    const made = await members.createPerson({ fields: { fio: 'Тест', transport: 'walk' } }, 'тест');
+    if (!made.ok) throw new Error('карточка не создана');
+    const id = Number(made.personKey.slice(1));
+    expect(await members.updatePerson(id, { fields: { age: '30' } }, 'тест')).toEqual({ ok: true });
+    expect((await repo.findPerson(id))?.transport).toBe('walk');
+    expect(await members.updatePerson(id, { fields: { transport: null } }, 'тест')).toEqual({ ok: true });
+    expect((await repo.findPerson(id))?.transport).toBeNull();
+  });
+});

@@ -1,3 +1,4 @@
+import type { RequestItem } from '@contracts';
 import type { ReactNode } from 'react';
 import { ru } from '../../shared/i18n/ru';
 import styles from './Requests.module.css';
@@ -7,6 +8,7 @@ const t = ru.requests.summary;
 export interface CardSummaryData {
   /** Улица и дом человека (не «место»: район и метро, как он написал). */
   address: string | null;
+  transport?: RequestItem['transport'];
   /** Район, определённый по адресу; у обращений без разбора района его нет. */
   district?: string | null;
   responsible: string | null;
@@ -28,7 +30,7 @@ export function scheduleText(
  * Сводка под статусом в шапке карточки.
  * Только для чтения: править — в карточке («Параметры» с карандашами). Длинное переносится, а не раздувает шапку.
  */
-export function CardSummary({ address, district, responsible, schedule }: CardSummaryData) {
+export function CardSummary({ address, transport, district, responsible, schedule }: CardSummaryData) {
   const row = (label: string, value: ReactNode, muted = false) => (
     <div className={styles.summaryRow}>
       <dt>{label}</dt>
@@ -39,6 +41,7 @@ export function CardSummary({ address, district, responsible, schedule }: CardSu
     <div role="group" aria-label={t.label}>
       <dl className={styles.summary}>
         {row(t.address, [address, district].filter(Boolean).join(' · ') || t.noAddress, !address)}
+        {transport && row(ru.contact.fields.transport, ru.contact.transportLabels[transport])}
         {row(ru.requests.responsible, responsible || t.noResponsible, !responsible)}
         {schedule && row(t.schedule, schedule)}
       </dl>

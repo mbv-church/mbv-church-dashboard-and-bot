@@ -353,7 +353,8 @@ export class RequestsRepo {
       // Данные человека — из его записи (миграция 057): регистрации или карточки. Поля самой заявки — снимок «как
       // пришла» (raw_*): по нему координатор сверяет, как система поняла заявку, но текущие данные из него не берутся.
       `SELECT r.id, r.user_id, r.person_id::int AS person_id, r.group_id,
-              ep.deleted_at IS NOT NULL AS event_program_deleted, r.replaced_by_request_id, r.intake_intent, qs.answers AS survey_fields, qs.transport,
+              ep.deleted_at IS NOT NULL AS event_program_deleted, r.replaced_by_request_id, r.intake_intent, qs.answers AS survey_fields,
+              ${PERSON('transport', 'transport', 'NULL')} AS transport,
               ${PERSON('full_name', 'full_name', 'r.fio')} AS fio,
               r.responsible, r.status,
               coalesce(r.requested_at, r.created_at::date) AS date,

@@ -1,3 +1,4 @@
+import { parseTransport, TRANSPORT_ERROR } from '../core/transport.js';
 import { normalizePhone } from '../core/phone.js';
 import type { AuditRepo } from '../db/repos/audit.repo.js';
 import { FAMILY_KIND_ERROR, parseFamilyKind } from './contacts.js';
@@ -50,7 +51,12 @@ function parseRow(src: Record<string, unknown>, today: Date): { joinedOn?: strin
 function parsePerson(src: Record<string, unknown>, base: PersonInput | null): PersonInput | string {
   const out: PersonInput = base ? { ...base } : { fio: '', phone: null, age: null, place: null, note: null };
   const TEXT = ['fio', 'phone', 'age', 'place', 'note', 'address', 'schedule', 'hobby', 'profession', 'family'] as const;
-  for (const k of Object.keys(src)) if (!(TEXT as readonly string[]).includes(k) && k !== 'familyKind') return `Поле «${k.slice(0, 40)}» здесь менять нельзя.`;
+  for (const k of Object.keys(src)) if (!(TEXT as readonly string[]).includes(k) && k !== 'familyKind' && k !== 'transport') return `Поле «${k.slice(0, 40)}» здесь менять нельзя.`;
+  if ('transport' in src) {
+    const transport = parseTransport(src['transport']);
+    if (transport === undefined) return TRANSPORT_ERROR;
+    out.transport = transport;
+  }
   if ('familyKind' in src) {
     const v = src['familyKind'];
     if (v !== null && typeof v !== 'string') return 'Значения должны быть текстом.';

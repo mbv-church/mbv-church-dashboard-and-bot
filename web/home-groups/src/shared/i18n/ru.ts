@@ -2,12 +2,15 @@
 export const ru = {
   /** Данные человека: одни и те же подписи в форме правки у людей и у заявок. */
   contact: {
+    transportLabels: { walk: 'Пешком', transit: 'На общественном транспорте', car: 'На машине' },
+    transportUnknown: 'не указано',
     fields: {
       fio: 'ФИО',
       phone: 'Телефон',
       age: 'Возраст',
       place: 'Район, метро, ориентир',
       address: 'Улица и дом',
+      transport: 'Транспорт',
       schedule: 'Удобные день и время',
       hobby: 'Хобби',
       profession: 'Профессия',

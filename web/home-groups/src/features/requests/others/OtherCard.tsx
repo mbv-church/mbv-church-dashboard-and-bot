@@ -84,6 +84,7 @@ export function OtherCard({ item, onClose, onClosed }: { item: OtherItem; onClos
           {item.ownGroup && <OwnGroupLink group={item.ownGroup} />}
           <CommentPreview key={item.id} table={item.table} />
           <CardSummary
+            transport={item.transport}
             address={item.address}
             responsible={item.responsible}
             schedule={item.schedule}

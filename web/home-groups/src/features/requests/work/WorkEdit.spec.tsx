@@ -140,6 +140,20 @@ describe('Карточка заявки: карандаш «Править да�
     expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['не указано', 'Холост / не замужем', 'Женат / замужем']);
   });
 
+  test('транспорт из карточки можно изменить отдельно или очистить', async () => {
+    const { fetchMock, user, dialog } = await openEdit(5, {
+      requests: () => json(viewWith(5, { phone: PHONE, transport: 'walk' })),
+    });
+    const select = within(dialog).getByRole('combobox', { name: 'Транспорт' });
+    expect(select).toHaveDisplayValue('Пешком');
+    await user.selectOptions(select, '');
+    expect(select).toHaveDisplayValue('не указано');
+    await user.selectOptions(select, 'car');
+    await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+    await waitFor(() => expect(posts(fetchMock)).toHaveLength(1));
+    expect(posts(fetchMock)[0]!.body).toEqual({ fields: { transport: 'car' } });
+  });
+
   test('пока ничего не изменено, «Сохранить» отключена', async () => {
     const { user, dialog } = await openEdit(5);
     expect(within(dialog).getByRole('button', { name: 'Сохранить' })).toBeDisabled();

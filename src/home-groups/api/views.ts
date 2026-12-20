@@ -199,7 +199,7 @@ function auditText(a: AuditRow): string | null {
     case 'request.edit': {
       const names: Record<string, string> = {
         fio: 'ФИО', phone: 'телефон', age: 'возраст', place: 'район', note: 'комментарий', address: 'улица и дом', schedule: 'удобное время',
-        hobby: 'хобби', profession: 'профессия', family: 'семья', source: 'источник', ministry: 'служение', extra: 'дополнительно',
+        hobby: 'хобби', profession: 'профессия', family: 'семья', transport: 'транспорт', source: 'источник', ministry: 'служение', extra: 'дополнительно',
         recommended: 'рекомендованная группа', recommendedAt: 'дата рекомендации', finalGroup: 'ходит в группу', attendance: 'контроль посещения',
       };
       const fields = Array.isArray(after['fields']) ? (after['fields'] as unknown[]).map((f) => names[String(f)] ?? String(f)) : [];
@@ -817,7 +817,7 @@ export function buildViewsWithPlan(
       scheduleInfo: scheduleOf(r),
       streetInfo: streetOf(r),
       streetGeo: geoStateOf(streetOf(r).text),
-      hobby: nonBlank(r.hobby), profession: nonBlank(r.profession), family: nonBlank(r.family), familyKind: r.family_kind ?? null,
+      hobby: nonBlank(r.hobby), profession: nonBlank(r.profession), family: nonBlank(r.family), familyKind: r.family_kind ?? null, transport: r.transport ?? null,
       original: originalFields(r),
       street: pr.street,
       source: sourceLabel(r.origin, r.source),
@@ -966,7 +966,7 @@ export function buildViewsWithPlan(
     note: joinParts([r.note, r.extra], ' | '),
     address: streetOf(r).text,
     schedule: scheduleOf(r).text,
-    hobby: nonBlank(r.hobby), profession: nonBlank(r.profession), family: nonBlank(r.family), familyKind: r.family_kind ?? null,
+    hobby: nonBlank(r.hobby), profession: nonBlank(r.profession), family: nonBlank(r.family), familyKind: r.family_kind ?? null, transport: r.transport ?? null,
     cancelReason: nonBlank(r.cancel_reason),
     original: originalFields(r),
     table: tableFieldsOf(r),
@@ -1187,7 +1187,7 @@ export function buildViewsWithPlan(
       place: nonBlank(u.location),
       address: nonBlank(u.address),
       schedule: nonBlank(u.schedule),
-      hobby: nonBlank(u.hobby), profession: nonBlank(u.profession), family: nonBlank(u.family), familyKind: u.family_kind ?? null, note: nonBlank(u.note),
+      hobby: nonBlank(u.hobby), profession: nonBlank(u.profession), family: nonBlank(u.family), familyKind: u.family_kind ?? null, transport: u.transport ?? null, note: nonBlank(u.note),
       relatives: [], relativeHints: [],
       church: nonBlank(u.church), leaderName: nonBlank(u.leader_name),
       preferredContact: u.preferred_contact ? (CONTACT_LABEL[u.preferred_contact] ?? u.preferred_contact) : null,
@@ -1224,7 +1224,7 @@ export function buildViewsWithPlan(
       place: nonBlank(r.place),
       address: streetOf(r).text,
       schedule: scheduleOf(r).text,
-      hobby: nonBlank(r.hobby), profession: nonBlank(r.profession), family: nonBlank(r.family), familyKind: r.family_kind ?? null, note: nonBlank(r.note),
+      hobby: nonBlank(r.hobby), profession: nonBlank(r.profession), family: nonBlank(r.family), familyKind: r.family_kind ?? null, transport: r.transport ?? null, note: nonBlank(r.note),
       relatives: [], relativeHints: [],
       church: null, leaderName: null, preferredContact: null,
       addressGeo: geoStateOf(streetOf(r).text),
@@ -1259,7 +1259,7 @@ export function buildViewsWithPlan(
       place: nonBlank(p.place),
       address: nonBlank(p.address),
       schedule: nonBlank(p.schedule),
-      hobby: nonBlank(p.hobby), profession: nonBlank(p.profession), family: nonBlank(p.family), familyKind: p.family_kind ?? null, note: nonBlank(p.note),
+      hobby: nonBlank(p.hobby), profession: nonBlank(p.profession), family: nonBlank(p.family), familyKind: p.family_kind ?? null, transport: p.transport ?? null, note: nonBlank(p.note),
       relatives: [], relativeHints: [],
       church: null, leaderName: null, preferredContact: null,
       addressGeo: geoStateOf(p.address),
