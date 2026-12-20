@@ -384,7 +384,7 @@ export class RequestsRepo {
          FROM requests r
          LEFT JOIN users u ON u.id = r.user_id
          LEFT JOIN persons p ON p.id = r.person_id
-         LEFT JOIN group_questionnaires qs ON qs.request_id = r.id AND qs.user_id = r.user_id
+         LEFT JOIN group_questionnaires qs ON qs.request_id = r.id AND (qs.user_id = r.user_id OR qs.person_id = r.person_id)
          LEFT JOIN event_programs ep ON ep.id = r.event_program_id
          LEFT JOIN LATERAL (SELECT answers FROM event_surveys WHERE registration_id = r.event_registration_id ORDER BY submitted_at, id LIMIT 1) s ON true
         WHERE r.archived_at IS NULL

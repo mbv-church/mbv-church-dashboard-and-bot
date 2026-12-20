@@ -76,6 +76,28 @@ if [ "${MAX_PUBLIC_CHECK:-}" = 1 ]; then
       const pilot = require("node:fs").readFileSync(0, "utf8");
       if (process.env.GROUP_SURVEY_PILOT !== pilot || !/^[1-9][0-9]{0,18}$/.test(pilot)) process.exit(1);
     '
+    docker compose exec -T home-groups node --input-type=module -e '
+      import pg from "pg";
+      import { emailCoverage } from "./dist/home-groups/emailAccess.js";
+      import { smtpConfigFromEnv } from "./dist/platform/mail/mailer.js";
+      const db = new pg.Pool({connectionString:process.env.DATABASE_URL});
+      try {
+        console.log("Survey coverage",JSON.stringify(await emailCoverage(db,process.env.GROUP_SURVEY_PILOT)));
+        const smtp = smtpConfigFromEnv(process.env);
+        console.log("Survey SMTP configured",Boolean(smtp));
+        if (smtp) {
+          const {default: mail} = await import("nodemailer");
+          const transport = mail.createTransport({
+            host:smtp.host,port:smtp.port,secure:smtp.secure,requireTLS:!smtp.secure,
+            ...(smtp.user ? {auth:{user:smtp.user,pass:smtp.password ?? ""}} : {}),
+            connectionTimeout:10000,greetingTimeout:10000,socketTimeout:15000
+          });
+          try { await transport.verify(); console.log("Survey SMTP verified"); }
+          catch { console.log("Survey SMTP verification failed"); }
+          finally { transport.close(); }
+        }
+      } finally {await db.end();}
+    '
     echo "MAX: анкеты включены для Катализаторов и личного профиля"
     docker compose --profile survey up -d survey-cert survey-https
     for n in $(seq 1 36); do

@@ -87,6 +87,7 @@ import { eventRights } from './events/contracts.js';
 import { EventError } from './events/programs.js';
 
 export interface HomeGroupsDeps {
+  surveyMail?: (email: unknown, intent: unknown) => Promise<number>;
   survey?: ReturnType<typeof groupSurvey>;
   events?: EventsApi;
   isLinkedCatalyst?: (login: string) => Promise<boolean>;
@@ -1325,6 +1326,15 @@ export function createHomeGroupsServer(deps: HomeGroupsDeps) {
         res.setHeader('X-Robots-Tag', 'noindex, nofollow');
         if (method === 'GET' && path === '/group-form/app.js') {
           sendText(res, 200, surveyScript, { 'content-type': 'application/javascript; charset=utf-8' });
+          return;
+        }
+        if (method === 'POST' && path === '/group-form/register' && deps.surveyMail) {
+          if (req.headers['content-type']?.split(';')[0]!=='application/json') { sendJson(res,400,{}); return; }
+          let payload;
+          try { payload = JSON.parse(await readBody(req,2048)); }
+          catch { sendJson(res,400,{}); return; }
+          const code = await deps.surveyMail(payload?.email,payload?.intent);
+          sendJson(res,code,{ok:code===202});
           return;
         }
         if (method === 'GET' && path === '/group-form/register') { sendHtml(res,200,registerPage); return; }
