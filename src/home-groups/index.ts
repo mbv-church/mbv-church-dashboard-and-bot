@@ -6,6 +6,7 @@ import { createActions } from './actions.js';
 import { SettingsRepo } from '../db/repos/settings.repo.js';
 import { StaffRepo } from '../db/repos/staff.repo.js';
 import { PersonalAuth } from '../platform/auth/personalAuth.js';
+import { requestEmail } from './emailAccess.js';
 import { mailerFromEnv } from '../platform/mail/mailer.js';
 import { composeService, engine } from './composition.js';
 import { readFile } from 'node:fs/promises';
@@ -105,6 +106,7 @@ async function main(): Promise<void> {
 
   const server = createHomeGroupsServer({
     survey: groupSurvey(db),
+    surveyMail: requestEmail(db,mailerFromEnv(process.env)),
     auth,
     staff,
     creator,

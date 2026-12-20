@@ -8,11 +8,25 @@ body{background:#f1effa;color:#242139;font:17px/1.5 system-ui;margin:0;padding:6
 main{max-width:500px;background:white;padding:28px;border-radius:18px;margin:auto;border-top:8px solid #6545b6}
 b{font-size:14px;color:#6246a8}h1{line-height:1.1;margin:16px 0}
 a{display:block;border-radius:12px;background:#6545b6;color:white;padding:16px 18px;margin-top:14px;text-decoration:none;font-weight:600}
-a+a{background:#eee9fc;color:#5137a2}small{display:block;margin-top:24px;color:#615975}</style>
-<main><b>МБВ · Регистрация</b><h1>Домашние группы</h1><p>Как вы хотите участвовать?</p>
-<a href="https://max.ru/id7802061138_bot?start=webjoin">Подобрать группу →</a>
-<a href="https://max.ru/id7802061138_bot?start=webopen">Открыть малую группу →</a>
-<small>Сейчас регистрация доступна Катализаторам и организатору проверки. Подтвердите номер в MAX, затем заполните анкету на сайте. Получать материалы можно в MAX или по почте.</small></main></html>`;
+a+a{background:#eee9fc;color:#5137a2}small{display:block;margin-top:20px;color:#615975}
+[hidden]{display:none!important}fieldset{border:0;padding:0;margin:20px 0;min-width:0}
+legend{font-weight:600;margin-bottom:10px}label{cursor:pointer;display:block;padding:12px;border-radius:10px;border:1px solid #dfd8ee;margin:8px 0}
+label:has(:checked){background:#f2edff;border-color:#6545b6}input{accent-color:#6545b6}
+button,input[type=email],select{font:inherit;border:1px solid #ccc5df;border-radius:10px;padding:13px;width:100%;box-sizing:border-box;margin-top:8px}
+button{background:#6545b6;color:white;cursor:pointer}button:disabled{opacity:.65}</style>
+<main><b>МБВ · Регистрация</b><h1>Домашние группы</h1>
+<form id="start" method="post">
+<fieldset><legend>Как подтвердить регистрацию и получать материалы?</legend>
+<label><input type="radio" name="via" value="email" required> Электронная почта</label>
+<label><input type="radio" name="via" value="max"> MAX</label></fieldset>
+<div hidden id="options"><label>Что вы хотите сделать?
+<select name="intent" required><option value="">Выберите вариант</option><option value="join">Подобрать группу</option><option value="open">Открыть малую группу</option></select></label>
+<div hidden id="mail"><label>Почта из вашего профиля портала<input name="email" autocomplete="email" type="email" maxlength="254" required disabled></label>
+<small>Пришлём ссылку для продолжения на сайте. Она действует 30 минут. MAX не потребуется.</small>
+<button type="submit">Получить ссылку на почту</button><p role="status"></p></div>
+<div hidden id="max"><a hidden id="join" href="https://max.ru/id7802061138_bot?start=webjoin">Подтвердить в MAX →</a>
+<a hidden id="open" href="https://max.ru/id7802061138_bot?start=webopen">Подтвердить в MAX →</a></div></div></form>
+<small>Пока регистрация доступна Катализаторам и организатору проверки.</small></main><script src="/group-form/app.js"></script></html>`;
 
 export function surveyPage(open: boolean, preview = false) {
   const titles = ['Встречи', 'Немного о вас', 'Знакомство с церковью'];
@@ -53,14 +67,16 @@ button,a{font:inherit;font-weight:600;color:#5a399d;cursor:pointer}button{border
 <form novalidate hidden autocomplete="off" method="post">
 ${sets.map((set,i) => `<section hidden><h2 tabindex="-1">${titles[i]}</h2>
 ${i===0 ? `<fieldset id="identity" disabled hidden><legend>Ваши данные</legend>
-<small>Телефон и согласие на обработку данных подтверждены в MAX. <a href="${POLICY_URL}" target="_blank" rel="noopener">Политика обработки данных</a></small>
+<small><span id="verified">Телефон и согласие на обработку данных подтверждены в MAX.</span> <a href="${POLICY_URL}" target="_blank" rel="noopener">Политика обработки данных</a></small>
+<fieldset id="phone" hidden disabled><label class="entry">Телефон для звонка *<input name="phone" type="tel" autocomplete="tel" maxlength="32" required></label>
+<label><input type="checkbox" name="consent" value="yes" required>Даю согласие на обработку персональных данных *</label></fieldset>
 <label class="entry">ФИО *<input required name="fio" maxlength="150" autocomplete="name"></label>
 <label class="entry">${open?'Улица, на которой будут встречи':'Ваша улица'} *<input required name="address" maxlength="200" placeholder="Например, Невский проспект"></label>
 <label class="entry">Возраст *<select required name="age"><option value="">Выберите возраст</option>${AGE_GROUPS.map(a=>'<option>'+a+'</option>').join('')}</select></label></fieldset>` : ''}
-${i===2 ? `<fieldset><legend>Куда присылать материалы? *</legend>
+${i===0 ? `<fieldset><legend>Получение материалов *</legend><div id="choose">
 <div class="options"><label><input required type="radio" name="channel" value="max">MAX</label><label><input type="radio" name="channel" value="email">Электронная почта</label></div>
 <label hidden class="entry">Электронная почта *<input type="email" disabled required name="email" maxlength="254"></label>
-<label><input type="checkbox" required name="agree" value="yes">Согласен получать материалы МБВ выбранным способом *</label></fieldset>` : ''}${set.map(q => {
+</div><label><input type="checkbox" required name="agree" value="yes">Согласен получать материалы МБВ выбранным способом *</label></fieldset>` : ''}${set.map(q => {
   const title = open && q.open || q.title;
   return `<fieldset><legend>${title}${q.key==='transport' ? ' *<small>'+q.hint+'</small>' : ''}${q.many ? '<small>Можно выбрать несколько вариантов</small>' : ''}</legend>${q.options
     ? `<div class="options ${q.key === 'days' ? 'days' : ''}">${q.options.map(v => `<label><input ${q.key==="transport"?"required":""} type="${q.many ? 'checkbox' : 'radio'}" name="${q.key}" value="${v}">${v}</label>`).join('')}</div>`
@@ -75,16 +91,58 @@ ${preview ? '<script>const preview=true;' + surveyScript + '</script>' : '<scrip
 
 export const surveyScript = `
 (() => {
+  const start = document.querySelector('#start');
+  if (start) {
+    const el = id => document.getElementById(id);
+    const fields = start.elements;
+    const status = start.querySelector('[role=status]');
+    const button = start.querySelector('button');
+    start.onchange = () => {
+      const max = fields.via.value === 'max';
+      el('options').hidden = !fields.via.value;
+      el('mail').hidden = fields.email.disabled = max;
+      el('max').hidden = !max;
+      el('join').hidden = fields.intent.value !== 'join';
+      el('open').hidden = fields.intent.value !== 'open';
+      status.textContent = '';
+    };
+    start.onchange();
+    start.onsubmit = async e => {
+      e.preventDefault();
+      if (fields.via.value!=='email' || button.disabled) return;
+      button.disabled=true;
+      status.textContent='Проверяем запрос…';
+      try {
+        const res=await fetch(location.pathname,{method:'POST',credentials:'omit',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({email:fields.email.value,intent:fields.intent.value})});
+        status.textContent=res.status===202 ? 'Если почта указана в вашем профиле и доступ открыт, ссылка придёт на этот адрес. Проверьте папку «Спам». Повторить запрос можно через минуту.' :
+          res.status===400 ? 'Проверьте адрес почты и вариант регистрации.' : 'Почтовый сервис сейчас недоступен. Попробуйте позже.';
+      } catch {status.textContent='Не удалось отправить запрос. Попробуйте ещё раз.';}
+      finally {button.disabled=false;}
+    };
+    return;
+  }
   const demo = typeof preview !== 'undefined' && preview === true;
   if (demo) document.querySelector('header p').textContent = 'Тест без заявки. Ответы не сохраняются, уведомления не отправляются.';
   const key = location.hash.slice(1);
   const form = document.querySelector('form');
-  const web = key.startsWith('web');
+  const mail = key.startsWith('mail');
+  const web = mail || key.startsWith('web');
+  if (web) {
+    document.querySelector('#choose').hidden=true;
+    form.elements.channel.value=mail?'email':'max';
+    form.elements.agree.parentElement.lastChild.textContent=mail?' Согласен получать материалы на подтверждённую почту *':' Согласен получать материалы в MAX *';
+  }
+  if (mail) {
+    document.querySelector('#verified').textContent='Почта подтверждена. Укажите телефон и ФИО из вашей карточки портала.';
+    const phone = document.querySelector('#phone');
+    phone.hidden=phone.disabled=false;
+  }
   const identity = document.querySelector('#identity');
   identity.disabled = identity.hidden = !web;
   const email = form.elements.email;
   const syncMail = () => email.disabled = email.parentElement.hidden = form.elements.channel.value !== 'email';
-  form.addEventListener('change',syncMail);
+  if (!web) form.addEventListener('change',syncMail);
   let response = {};
   const sections = Array.from(form.querySelectorAll('section'));
   const result = document.querySelector('#result');
@@ -116,7 +174,7 @@ export const surveyScript = `
   const send = async data => {
     if (demo) return 200;
     if (location.protocol !== 'https:') return 410;
-    if (!/^(web)?[a-f0-9]{64}$/.test(key)) return 410;
+    if (!/^(web|mail)?[a-f0-9]{64}$/.test(key)) return 410;
     const res = await fetch(location.pathname,{ method:'POST', credentials:'omit', referrerPolicy:'no-referrer',
       headers:{'Content-Type':'application/json'}, body:JSON.stringify({key, data}) });
     response = await res.json();

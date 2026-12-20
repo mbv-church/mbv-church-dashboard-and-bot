@@ -21,13 +21,17 @@ export async function savePreference(client: PoolClient, userId: number, channel
   );
   if (!saved.rowCount) throw new EventError(409, 'Карточка человека недоступна.');
   if (channel === 'max') return { emailDisabled: false };
+  return saveMaterialEmail(client,'u' + id,email);
+}
+
+export async function saveMaterialEmail(client: PoolClient, ref: string, email?: string) {
   if (!validPreferenceEmail(email)) throw new EventError(400, 'Проверьте адрес электронной почты.');
   const contact = await client.query(
     `INSERT INTO event_person_emails (person_ref, email, consent_source, consented_at)
      VALUES ($1, $2, 'Анкета домашних групп', now())
      ON CONFLICT (person_ref) DO UPDATE SET email = excluded.email,
        consent_source = excluded.consent_source, consented_at = excluded.consented_at
-       WHERE event_person_emails.disabled_at IS NULL`, ['u' + id, email.trim()],
+       WHERE event_person_emails.disabled_at IS NULL`, [ref, email.trim()],
   );
   return { emailDisabled: !contact.rowCount };
 }

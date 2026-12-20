@@ -45,7 +45,7 @@ test.each(['join','open'] as const)('QR %s: проверка роли, запи�
   const key=new URL(await webLink(db,origin,user,intent,'+79001112233')).hash.slice(1);
   const send=groupSurvey(db,'567');
   const answers={fio:['Тест Тестов'],address:['Невский проспект'],age:['25-40'],job:['Техник'],family:['В браке'],
-    channel:['email'],email:['test@example.org'],agree:['yes'],transport:['На машине'],days:['Пн']};
+    channel:['max'],agree:['yes'],transport:['На машине'],days:['Пн']};
   await db.query('UPDATE staff SET active=false');
   expect(await send(key,intent,answers,false)).toBe(410);
   await db.query('UPDATE staff SET active=true');
@@ -54,5 +54,38 @@ test.each(['join','open'] as const)('QR %s: проверка роли, запи�
   expect(await send(key,intent,answers,false)).toBe(410);
   const rows=await db.query(`SELECT u.id, u.profession,u.material_channel,u.age,u.family_status,u.address_raw,q.transport,r.intake_intent
     FROM users u JOIN requests r ON u.id=r.user_id JOIN group_questionnaires q ON q.user_id=u.id AND q.request_id=r.id`);
-  expect(rows.rows).toEqual([{id:user,profession:'Техник',material_channel:'email',age:'25-40',family_status:'В браке',address_raw:'Невский проспект',transport:'car',intake_intent:intent}]);
+  expect(rows.rows).toEqual([{id:user,profession:'Техник',material_channel:'max',age:'25-40',family_status:'В браке',address_raw:'Невский проспект',transport:'car',intake_intent:intent}]);
+});
+
+import { requestEmail,emailCoverage } from '../src/home-groups/emailAccess.js';
+
+test.each(['user','person'])('по почте без MAX, %s: привязка и одноразовая ссылка',async kind=>{
+  const coord=await seedCoordinator(db,'Тест',['Катализатор']);
+  const person=kind==='person';
+  const id=person?(await db.query("INSERT INTO persons(full_name,phone) VALUES ('Иван Тестов','+79001112233') RETURNING id")).rows[0].id:
+    await seedUser(db,{platform:'telegram',id:'789'});
+  if(!person) await db.query("UPDATE users SET phone='+79001112233',full_name='Иван Тестов' WHERE id=$1",[id]);
+  await db.query('UPDATE coordinators SET '+(person?'person_id':'person_id=NULL,user_id')+'=$1 WHERE id=$2',[id,coord]);
+  await db.query("INSERT INTO staff(login,email,full_name,role,coordinator_id,created_by) VALUES ('tester','test@example.org','Тест','admin',$1,'test')",[coord]);
+  const messages:string[]=[];
+  const request=requestEmail(db,{configured:true,send:async m=>{messages.push(m.text);}},'567');
+  expect((await emailCoverage(db,'567')).linked).toBe(1);
+  expect(await request('other@example.org','join')).toBe(202);
+  expect(messages).toHaveLength(0);
+  expect(await request('test@example.org','join')).toBe(202);
+  expect(await request('test@example.org','join')).toBe(202);
+  expect(messages).toHaveLength(1);
+  const token=messages[0]!.match(/#(mail[a-f0-9]{64})/)![1]!;
+  const submit=groupSurvey(db,'567');
+  expect(await submit(token,'join',null,true)).toBe(200);
+  const data={fio:['Иван Тестов'],address:['Невский проспект'],age:['25-40'],job:['Мастер'],channel:['email'],
+    agree:['yes'],consent:['yes'],transport:['Пешком'],phone:['89001112233']};
+  expect(await submit(token,'join',{...data,phone:['89001112244']},false)).toBe(409);
+  expect(await submit(token,'join',{...data,email:['other@example.org']},false)).toBe(400);
+  expect(await submit(token,'join',data,false)).toBe(200);
+  expect(await submit(token,'join',data,false)).toBe(410);
+  const rows=await db.query('SELECT user_id,person_id FROM requests');
+  expect(rows.rows).toEqual([{user_id:person?null:id,person_id:person?id:null}]);
+  expect((await db.query('SELECT person_ref,email FROM event_person_emails')).rows).toEqual([{person_ref:(person?'p':'u')+id,email:'test@example.org'}]);
+  expect((await new RequestsRepo(db).forDashboard())[0]?.survey_fields).toContainEqual({label:'Анкета · Профессия',value:'Мастер'});
 });

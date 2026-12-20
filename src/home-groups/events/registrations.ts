@@ -102,7 +102,7 @@ type Intake = {
   campaignOnly?: boolean;
   groupName?: string;
 } & (
-  | { source: 'manual'; actor: string; form: ManualRegistrationInput }
+  | { source: 'manual'; actor: string; form: ManualRegistrationInput; verifiedOwner?: string }
   | { source: 'bot'; userId: number; draft: Draft }
 );
 
@@ -146,6 +146,10 @@ async function intakeOwner(client: PoolClient, input: Intake): Promise<IntakeOwn
       throw new EventError(409, 'Телефон связан с другой карточкой. Попросите служителя сверить данные на стойке.');
     }
     return { id: linkedUser!, kind: 'user' };
+  }
+  if (input.verifiedOwner && (matching.rows.length !== 1 || !candidate ||
+      (candidate.kind==='user'?'u':'p') + candidate.id !== input.verifiedOwner)) {
+    throw new EventError(409, 'Телефон не совпадает с карточкой портала. Проверьте номер или обратитесь к координатору.');
   }
   if (matching.rows.length > 1 || (candidate && candidate.full_name?.trim().toLowerCase() !== input.form.fio.trim().toLowerCase())) {
     throw new EventError(409, 'Сверьте ФИО и телефон. По телефону найден другой человек или несколько карточек.');

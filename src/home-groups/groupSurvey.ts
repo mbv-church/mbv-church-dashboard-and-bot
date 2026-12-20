@@ -5,7 +5,9 @@ import { hasStreet } from '../core/street.js';
 import { canonicalEventUser } from './events/identity.js';
 import { EventRegistrations, currentIntakeCampaign } from './events/registrations.js';
 import { EventError, eventTransaction } from './events/programs.js';
-import { savePreference, validPreferenceEmail } from './events/preference.js';
+import { emailOwner } from './emailAccess.js';
+import { normalizePhone } from '../core/phone.js';
+import { saveMaterialEmail, savePreference, validPreferenceEmail } from './events/preference.js';
 
 export async function surveyAllowed(db: Pool | PoolClient, actor: number, pilot = process.env.GROUP_SURVEY_PILOT) {
   if (!pilot || !/^[1-9][0-9]{0,18}$/.test(pilot)) return false;
@@ -91,13 +93,17 @@ function validate(input: unknown) {
 
 export function groupSurvey(db: Pool, pilot = process.env.GROUP_SURVEY_PILOT) {
   return async (token: string, intent: Intent, input: unknown, checkOnly: boolean, receipt?: Record<string,unknown>) => {
-    const web = token.startsWith('web');
-    const key = web ? token.slice(3) : token;
+    const mail = token.startsWith('mail');
+    const web = mail || token.startsWith('web');
+    const key = mail ? token.slice(4) : web ? token.slice(3) : token;
     if (!validSurveyKey(key)) return 404;
     const hash = digest(key);
     try {
       return await eventTransaction(db, async client => {
-        const found = await client.query(web
+        const verified = mail ? await emailOwner(client,pilot,hash,intent) : undefined;
+        if (mail && !verified) return 410;
+        const person = verified?.ref.startsWith('p');
+        const found = verified ? {rows:[{user_id:Number(verified.ref.slice(1)),max_actor:null,phone_key:null}]} : await client.query(web
           ? `SELECT user_id,max_actor,phone_key FROM group_web_access
              WHERE token_hash=$1 AND intent=$2 AND expires_at>now() FOR UPDATE`
           : `SELECT q.user_id,q.max_actor,q.request_id FROM group_questionnaires q JOIN requests r
@@ -106,43 +112,55 @@ export function groupSurvey(db: Pool, pilot = process.env.GROUP_SURVEY_PILOT) {
              AND r.archived_at IS NULL AND r.status NOT IN ('Исполнена','Аннулирована') FOR UPDATE OF q,r`,
           [hash,intent]);
         const row = found.rows[0];
-        if (!row?.max_actor || !await surveyAllowed(client,row.max_actor,pilot) ||
-            await canonicalEventUser(client,row.max_actor) !== row.user_id) return 410;
+        if (!verified && (!row?.max_actor || !await surveyAllowed(client,row.max_actor,pilot) ||
+            await canonicalEventUser(client,row.max_actor) !== row.user_id)) return 410;
         if (checkOnly) return 200;
         if (!input || typeof input !== 'object' || Array.isArray(input)) return 400;
-        const {fio,address,age,channel,email,agree,...fields} = input as Record<string,unknown>;
+        const {fio,address,age,channel,email,agree,phone,consent,...fields} = input as Record<string,unknown>;
         function one(x: unknown) {
           return Array.isArray(x) && x.length===1 && typeof x[0]==='string' ? x[0].trim() : '';
         }
         const answers = validate(fields);
         const travel = new Map([['Пешком','walk'],['На общественном транспорте','transit'],['На машине','car']]).get(one(fields.transport));
         const via = one(channel);
+        const contact = verified?.email ?? one(email);
+        if (web && via !== (mail ? 'email' : 'max')) return 400;
+        if (mail && (one(consent)!=='yes' || !normalizePhone(one(phone)) || one(email))) return 400;
         if (!answers || !travel || one(agree)!=='yes' || (via!=='email' && via!=='max') ||
-            (via==='email' && !validPreferenceEmail(one(email)))) return 400;
+            (via==='email' && !validPreferenceEmail(contact))) return 400;
         const schedule = [fields.days,fields.time].flat().filter(Boolean).join(', ') || null;
         const id = row.user_id;
         if (web) {
           if (one(fio).length > 150 || !/^[а-яёa-z]+(?:-[а-яёa-z]+)*(?: +[а-яёa-z]+(?:-[а-яёa-z]+)*)+$/iu.test(one(fio)) ||
               !hasStreet(one(address)) || !AGE_GROUPS.some(a=>a===one(age))) return 400;
           const campaign = await currentIntakeCampaign(client);
-          const result = await new EventRegistrations(db).intake({
+          const result = await new EventRegistrations(db).intake(verified ? {
+            source:'manual',actor:'email:'+verified.staffId,intent,submissionKey:'mail:'+hash,expectedCampaign:campaign?.id ?? null,
+            form:{phone:normalizePhone(one(phone))!,fio:one(fio),address:one(address),age:one(age)},
+            verifiedOwner:verified.ref
+          } : {
             source:'bot', userId:row.max_actor, intent, submissionKey:'web:'+hash, expectedCampaign:campaign?.id ?? null,
             draft:{consent:true,phone:row.phone_key,fio:one(fio),address:one(address),age:one(age)}
           },client);
           if (!result.request || result.id!==id) throw new EventError(409,'Проверьте привязку профиля.');
-          await client.query('DELETE FROM group_web_access WHERE token_hash=$1',[hash]);
-          await client.query(`INSERT INTO group_questionnaires(request_id,user_id,intent,token_hash,max_actor)
-             VALUES ($1,$2,$3,$4,$5)`,[result.request.id,id,intent,hash,row.max_actor]);
+          if (verified) {
+            await client.query('UPDATE group_email_access SET used_at=now() WHERE staff_id=$1 AND used_at IS NULL',[verified.staffId]);
+            if (!person) await client.query('UPDATE users SET consent_at=coalesce(consent_at,now()) WHERE id=$1',[id]);
+          } else await client.query('DELETE FROM group_web_access WHERE token_hash=$1',[hash]);
+          await client.query(`INSERT INTO group_questionnaires(request_id,user_id,intent,token_hash,max_actor,person_id,email_verified_at,consent_at)
+             VALUES ($1,$2,$3,$4,$5,$6,CASE WHEN $7 THEN now() END,now())`,[result.request.id,person?null:id,intent,hash,row.max_actor,person?id:null,mail]);
           if (receipt && result.number) receipt.number=result.number;
         }
-        const pref = await savePreference(client,id,via,one(email));
+        const pref = person ? await saveMaterialEmail(client,'p'+id,contact) : await savePreference(client,id,via,contact);
         if (pref.emailDisabled) throw new EventError(409,'Вы ранее отказались от писем. Выберите MAX или обратитесь к координатору.');
         const family = one(fields.family);
-        await client.query(`UPDATE users SET hobby=coalesce($2,hobby),profession=coalesce($3,profession),
-          family_status=coalesce($4,family_status),schedule_raw=coalesce($5,schedule_raw)
+        const table = person ? 'persons' : 'users';
+        const timing = person ? 'schedule' : 'schedule_raw';
+        await client.query(`UPDATE ${table} SET hobby=coalesce($2,hobby),profession=coalesce($3,profession),
+          family_status=coalesce($4,family_status),${timing}=coalesce($5,${timing})
           WHERE id=$1`,[id,one(fields.hobby)||null,one(fields.job)||null,
             family && family!=='Предпочитаю не отвечать' ? family : null,schedule]);
-        if (schedule && intent==='open') await client.query('SELECT sync_potential_group($1)',[id]);
+        if (!person && schedule && intent==='open') await client.query('SELECT sync_potential_group($1)',[id]);
         answers.push({label:'Анкета · Материалы',value:via==='max'?'MAX':'Электронная почта'});
         await client.query(`UPDATE group_questionnaires SET answers=$2,transport=$3,fields=$4,submitted_at=now()
           WHERE token_hash=$1`,[hash,JSON.stringify(answers),travel,JSON.stringify(fields)]);
