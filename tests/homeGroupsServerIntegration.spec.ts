@@ -47,10 +47,11 @@ function isoDaysAgo(days: number): string {
 }
 
 async function seed() {
+  const anna = await coordinators.create({ name: 'Анна Смирнова', roles: [{ name: 'Координатор' }] });
   const maria = await groups.create({
     ...GROUP, leader: 'Мария Иванова', phones: ['+79111234567'], phone: '8 (911) 123-45-67; Мария',
     district: 'Приморский', metro: 'Беговая', address: SECRET_ADDRESS, coLeader: 'Пётр', coLeaderPhone: SECRET_PHONE,
-    day: 'Вторник', time: '19:00', age: '25-40', people: 4, coordinator: 'Анна Смирнова', feedbackAt: isoDaysAgo(5),
+    day: 'Вторник', time: '19:00', age: '25-40', people: 4, coordinatorId: anna.id, feedbackAt: isoDaysAgo(5),
     comment: 'Собираются у метро',
   }, 'таблица');
   const closed = await groups.create({ ...GROUP, leader: 'Закрытый', district: 'Невский' }, 'ui');
@@ -59,7 +60,6 @@ async function seed() {
   const gone = await groups.create({ ...GROUP, leader: 'Удалённый', district: 'Приморский' }, 'ui');
   await groups.archive(gone.id);
 
-  await coordinators.create({ name: 'Анна Смирнова', roles: [{ name: 'Координатор' }] });
   const retired = await coordinators.create({ name: 'Ушедший', roles: [{ name: 'Координатор' }] });
   await coordinators.archive(retired.id);
 
@@ -183,10 +183,18 @@ describe('представления из живых репозиториев', 
     expect(people.items.some((p) => p.fio === 'Хочет открыть')).toBe(true);
   });
 
-  test('координаторы: убранный не виден, группы и участники считаются по имени', async () => {
+  test('координаторы: убранный не виден, группы и участники считаются по ID', async () => {
     await seed();
     const { coordinators: view } = await liveViews().get();
     expect(view.items).toMatchObject([{ name: 'Анна Смирнова', role: 'Координатор', groups: 1, people: 4, verified30: 1 }]);
+  });
+
+  test('новый координатор не получает оставленную без привязки группу по совпадению ФИО', async () => {
+    await groups.create({ ...GROUP, leader: 'Ведущий', district: 'Приморский', coordinator: 'Тёзка' }, 'таблица');
+    await coordinators.create({ name: 'Тёзка', roles: [{ name: 'Координатор' }] });
+    const view = await liveViews().get();
+    expect(view.coordinators.items[0]?.groups).toBe(0);
+    expect(view.groups.items[0]?.coordinatorId).toBeNull();
   });
 
   test('в движок попадают открытые заявки, все группы справочника и вместимость по умолчанию', async () => {
