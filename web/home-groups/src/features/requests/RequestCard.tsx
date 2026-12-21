@@ -549,6 +549,7 @@ export function RequestCard({
           <Pill tone={r.bucket === 'cancelled' ? 'plain' : r.bucket}>{BUCKET_LABEL[r.bucket]}</Pill>
           {r.ageLabel && <AgeTag>{r.ageLabel}</AgeTag>}
           <CommentPreview key={r.id} table={r.table} />
+          {r.profileReview && !r.contactsHidden && <Pill tone="warn">Сверьте анкету с карточкой человека</Pill>}
           <CardSummary
             transport={r.transport}
             address={r.street ?? r.streetInfo.text}

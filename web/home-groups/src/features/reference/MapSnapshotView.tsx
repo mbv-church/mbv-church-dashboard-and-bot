@@ -1,3 +1,4 @@
+import { mapHint } from './mapHint';
 import { useEffect, useState } from 'react';
 import type { GroupItem } from '@contracts';
 import { mapSnapshotUrl } from '../../shared/api/base';
@@ -40,7 +41,7 @@ export function MapSnapshotView({ takenAt, center, zoom, groups, open }: { taken
           const point = snapshotPoint(g.coords.lat, g.coords.lon, center, zoom);
           if (point.x < 0 || point.x > 100 || point.y < 0 || point.y > 100) return null;
           const color = g.doNotRefer ? 'gray' : g.status === 'Потенциальная' ? 'orange' : 'blue';
-          const title = `${g.code}, ${g.leader}`;
+          const title = mapHint(g);
           return <button key={g.id} type="button" className={`${styles.marker} ${styles[color]}`} style={{ left: `${point.x}%`, top: `${point.y}%` }} title={title} aria-label={title} onClick={() => open(g.id)} />;
         })}
       </div>

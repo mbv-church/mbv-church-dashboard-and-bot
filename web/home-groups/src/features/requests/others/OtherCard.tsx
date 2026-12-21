@@ -83,6 +83,7 @@ export function OtherCard({ item, onClose, onClosed }: { item: OtherItem; onClos
           {item.ageLabel && <AgeTag>{item.ageLabel}</AgeTag>}
           {item.ownGroup && <OwnGroupLink group={item.ownGroup} />}
           <CommentPreview key={item.id} table={item.table} />
+          {item.profileReview && !item.contactsHidden && <Pill tone="warn">Сверьте анкету с карточкой человека</Pill>}
           <CardSummary
             transport={item.transport}
             address={item.address}

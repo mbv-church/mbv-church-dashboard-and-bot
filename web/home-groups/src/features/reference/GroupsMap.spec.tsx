@@ -68,8 +68,9 @@ const BOOT: MapBootstrap = { apiKey: 'demo-map-key', loadsToday: 7, dailyLimit: 
 const groupsFixture = () => fixtureResponse('groups') as { items: GroupItem[] };
 const markersFixture = () => groupsFixture().items.flatMap((g) => g.coords ? [{ id: g.id, lat: g.coords.lat, lon: g.coords.lon }] : []);
 const SNAPSHOT = { takenAt: '2026-11-20T09:05:00.000Z', marks: 0, skipped: 0, center: { lat: 59.9, lon: 30.3 }, zoom: 11, baseOnly: true, markers: markersFixture() };
+const hintTitle = (value: unknown) => String(value).split('<br>')[0];
 const hintOf = (g: GroupItem) => `${g.code}, ${g.leader}`;
-const onMap = (g: GroupItem) => placed.some((p) => p.props.hintContent === hintOf(g));
+const onMap = (g: GroupItem) => placed.some((p) => hintTitle(p.props.hintContent) === hintOf(g));
 
 async function openMap(overrides: Parameters<typeof stubFetchWithFixtures>[0] = {}, boot: Partial<MapBootstrap> = {}, client = makeClient()) {
   const fetchMock = stubFetchWithFixtures({
@@ -93,6 +94,24 @@ async function goLive(box: HTMLElement) {
 }
 
 describe('«Сегодня»: карта групп', () => {
+  test('подсказка живой карты показывает возраст, состав и расписание, экранирует данные группы', async () => {
+    const fixture = groupsFixture();
+    const group = fixture.items.find((g) => g.coords && g.status === 'Функционирует' && !g.chamber && g.district !== 'Онлайн')!;
+    Object.assign(group, { leader: 'Анна <А>', ageText: '35-50', composition: 'Женская', whenText: 'Вт, Чт — 19:00' });
+    await openMap({ groups: () => json(fixture) });
+    await waitFor(() => expect(placed.map((p) => p.props.hintContent)).toContain(
+      group.code + ', Анна &lt;А&gt;<br>35–50 · Женская<br>Вт, Чт — 19:00',
+    ));
+  });
+
+  test('метки снимка показывают те же сведения, пропуски не заменяются догадками', async () => {
+    const fixture = groupsFixture();
+    for (const g of fixture.items) Object.assign(g, { ageText: null, composition: 'Общая', whenText: null });
+    const { box } = await openMap({ groups: () => json(fixture) }, { staticReady: true, snapshot: SNAPSHOT });
+    const [marker] = await within(box).findAllByRole('button', { name: /^ДГ-/ });
+    expect(marker!.title).toContain('\nВозраст не указан · Общая\nРасписание не указано');
+  });
+
   test('без ключа Static API живая карта открывается сама и учитывается один раз', async () => {
     const { box, fetchMock } = await openMap();
     await waitFor(() => expect(placed.length).toBeGreaterThan(0));
@@ -235,8 +254,8 @@ describe('«Сегодня»: карта групп', () => {
     expect(onMap(chamber)).toBe(false);
     await user.click(checkbox);
     await waitFor(() => expect(onMap(noRefer)).toBe(true));
-    expect(placed.find((p) => p.props.hintContent === hintOf(noRefer))!.options.preset).toBe('islands#grayCircleDotIcon');
-    expect(placed.find((p) => p.props.hintContent === hintOf(usable[2]!))!.options.preset).toBe('islands#blueCircleDotIcon');
+    expect(placed.find((p) => hintTitle(p.props.hintContent) === hintOf(noRefer))!.options.preset).toBe('islands#grayCircleDotIcon');
+    expect(placed.find((p) => hintTitle(p.props.hintContent) === hintOf(usable[2]!))!.options.preset).toBe('islands#blueCircleDotIcon');
     expect(onMap(chamber)).toBe(false);
   });
 

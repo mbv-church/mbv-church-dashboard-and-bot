@@ -1,3 +1,4 @@
+import { hasStreet } from '../../core/street.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { mdgRequestType, type Draft, type ProfilePatch } from '../../core/fsm.js';
@@ -167,20 +168,32 @@ async function updateOwner(client: PoolClient, owner: IntakeOwner, input: Intake
   if (owner.kind === 'person' && input.source === 'manual') {
     const form = input.form;
     const updated = await client.query(
-      `UPDATE persons SET age = coalesce($2, age), place = coalesce($3, place),
-         schedule = coalesce($4, schedule), address = coalesce($5, address),
+      `UPDATE persons SET age = CASE WHEN $12 THEN coalesce(age,$2) ELSE coalesce($2,age) END, place = coalesce($3, place),
+         schedule = coalesce($4, schedule), address = CASE WHEN $12 THEN coalesce(address,$5) ELSE coalesce($5,address) END,
          hobby = coalesce($6, hobby), profession = coalesce($7, profession),
          family_status = coalesce($8, family_status), note = coalesce($9, note)
        WHERE id = $1 AND archived_at IS NULL AND person_phone_key(phone) = person_phone_key($10)
          AND lower(btrim(full_name)) = lower(btrim($11))`,
       [owner.id, form.age, form.location, form.schedule, form.address, form.hobby, form.profession,
-       form.family, form.comment, form.phone, form.fio],
+       form.family, form.comment, form.phone, form.fio, Boolean(input.verifiedOwner)],
     );
     if (!updated.rowCount) throw new EventError(409, 'Карточка изменилась. Сверьте данные перед отправкой.');
     return;
   }
-  await client.query('UPDATE users SET intake_at = coalesce(intake_at, now()) WHERE id = $1', [owner.id]);
-  await new UsersRepo(client).savePatch(owner.id, answers);
+  const { rows: [current] } = await client.query(
+    `UPDATE users SET intake_at = coalesce(intake_at, now()) WHERE id = $1
+     RETURNING full_name, age, address_raw, location, schedule_raw`, [owner.id]);
+  const patch = { ...answers };
+  if (input.source === 'bot' || input.verifiedOwner) {
+    // Новые ответы видны в исходной заявке. Сохраняем уже проверенные данные карточки.
+    if (current.full_name?.trim() && answers.fio &&
+        current.full_name.trim().toLowerCase() !== answers.fio.trim().toLowerCase()) return;
+    if (current.age?.trim()) delete patch.age;
+    if (current.address_raw && hasStreet(current.address_raw)) delete patch.address;
+    if (current.location?.trim()) delete patch.location;
+    if (current.schedule_raw?.trim()) delete patch.schedule;
+  }
+  await new UsersRepo(client).savePatch(owner.id, patch);
   if (input.source === 'manual') {
     const { hobby, profession, family, comment, preferredContact } = input.form;
     await client.query(
@@ -302,6 +315,11 @@ export class EventRegistrations {
         userId, intent === 'join' ? 'join_group' : 'lead_group', intent === 'join' ? input.groupName : undefined,
         input.source === 'manual' ? 'ui' : 'бот', event, intent, personId,
       ) : null;
+      if (request) {
+        const { fio, phone, age, location, address, schedule } = answers;
+        await client.query('UPDATE requests SET intake_snapshot=$2 WHERE id=$1',
+          [request.id, JSON.stringify({ fio, phone, age, location, address, schedule })]);
+      }
       if (input.source === 'manual') {
         await client.query(
           `INSERT INTO audit_log (actor, service, action, entity_type, entity_id, after)

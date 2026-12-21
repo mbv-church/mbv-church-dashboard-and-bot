@@ -114,7 +114,15 @@ export function groupSurvey(db: Pool, pilot = process.env.GROUP_SURVEY_PILOT) {
         const row = found.rows[0];
         if (!verified && (!row?.max_actor || !await surveyAllowed(client,row.max_actor,pilot) ||
             await canonicalEventUser(client,row.max_actor) !== row.user_id)) return 410;
-        if (checkOnly) return 200;
+        if (checkOnly) {
+          if (receipt && web && !mail) {
+            const {rows:[profile]} = await client.query(
+              'SELECT full_name AS fio, address_raw AS address, age FROM users WHERE id=$1', [row.user_id]);
+            if (profile) receipt.profile = { fio:profile.fio, age:profile.age,
+              address:profile.address && hasStreet(profile.address) ? profile.address : null };
+          }
+          return 200;
+        }
         if (!input || typeof input !== 'object' || Array.isArray(input)) return 400;
         const {fio,address,age,channel,email,agree,phone,consent,...fields} = input as Record<string,unknown>;
         function one(x: unknown) {
@@ -158,8 +166,9 @@ export function groupSurvey(db: Pool, pilot = process.env.GROUP_SURVEY_PILOT) {
         const timing = person ? 'schedule' : 'schedule_raw';
         await client.query(`UPDATE ${table} SET hobby=coalesce($2,hobby),profession=coalesce($3,profession),
           family_status=coalesce($4,family_status),${timing}=coalesce($5,${timing}),transport=coalesce($6,transport)
-          WHERE id=$1`,[id,one(fields.hobby)||null,one(fields.job)||null,
-            family && family!=='Предпочитаю не отвечать' ? family : null,schedule,travel ?? null]);
+          WHERE id=$1 AND ($7::text IS NULL OR lower(btrim(full_name))=lower(btrim($7)))
+          `,[id,one(fields.hobby)||null,one(fields.job)||null,
+            family && family!=='Предпочитаю не отвечать' ? family : null,schedule,travel ?? null,web ? one(fio) : null]);
         if (!person && schedule && intent==='open') await client.query('SELECT sync_potential_group($1)',[id]);
         answers.push({label:'Анкета · Материалы',value:via==='max'?'MAX':'Электронная почта'});
         await client.query(`UPDATE group_questionnaires SET answers=$2,transport=$3,fields=$4,submitted_at=now()
