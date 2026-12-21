@@ -103,10 +103,7 @@ export class CoordinatorsRepo {
     return rows[0] ?? null;
   }
 
-  /**
-   * Правка с переименованием: имя координатора записано строкой в заявках («в работе у») и в группах,
-   * поэтому при смене имени переписываем и их. Иначе нагрузка в сводке разошлась бы на «старое» и «новое» имя.
-   */
+  /** Подписи заявок и групп обновляет триггер по ID координатора (090). */
   async rename(id: number, input: CoordinatorInput): Promise<CoordinatorRow | null> {
     return this.inTransaction(async (c) => {
       const before = await c.query<{ name: string }>(
@@ -121,11 +118,6 @@ export class CoordinatorsRepo {
         await c.query('UPDATE coordinators SET user_id = $2, person_id = $3 WHERE id = $1', [id, ...refColumns(input.person)]);
       }
       await setRoles(c, id, input.roles);
-      const old = before.rows[0].name;
-      if (old !== input.name) {
-        await c.query('UPDATE requests SET responsible = $2 WHERE responsible = $1', [old, input.name]);
-        await c.query('UPDATE groups SET coordinator = $2 WHERE coordinator = $1', [old, input.name]);
-      }
       return byId(c, id);
     });
   }

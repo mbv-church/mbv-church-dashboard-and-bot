@@ -99,3 +99,15 @@ describe('Карточка заявки: «В работе у»', () => {
     expect(within(section).getByRole('button', { name: 'Повторить' })).toBeInTheDocument();
   });
 });
+
+test('при совпадении имён назначение отправляет выбранный ID', async () => {
+  const user = userEvent.setup();
+  const {fetchMock, select} = await openAssign(1, {
+    'form-meta': () => json({ coordinators: [], coordinatorOptions: [
+      {id:1,name:'Петров Г.'}, {id:2,name:'Тёзка'}, {id:3,name:'Тёзка'},
+    ] }),
+    'requests/1/assign':ok,
+  });
+  await user.selectOptions(select, 'Тёзка · №3');
+  await waitFor(() => expect(posts(fetchMock)[0]?.body).toEqual({ responsible:'Тёзка', responsibleId:3 }));
+});

@@ -7,7 +7,7 @@ import { BULK_LIMIT, pickFirst } from './selection';
 
 /** Что человек просит сделать; выполняется только после подтверждения в окне. */
 export type BulkRequest =
-  | { kind: 'assign'; who: string | null }
+  | { kind: 'assign'; who: string | null; responsibleId?: number | null; label?: string }
   | { kind: 'need-call'; value: boolean };
 
 export interface BulkNotice {
@@ -87,7 +87,7 @@ export function useBulk(visible: readonly RequestItem[], resetKey: string) {
     setRunning(true);
     const body: BulkBody =
       asked.kind === 'assign'
-        ? { ids, action: 'assign', responsible: asked.who }
+        ? { ids, action: 'assign', responsible: asked.who, responsibleId: asked.responsibleId }
         : { ids, action: 'need-call', value: asked.value };
     try {
       // Ждём перечитывания списков (оно в мутации): итог «Готово» не должен опережать то, что видно на экране.

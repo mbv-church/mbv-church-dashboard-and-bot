@@ -735,19 +735,19 @@ describe('пароли для команды из справочника', () =>
     const id = await member('Родионов Давид');
     await c.service.generatePassword({ coordinatorId: id }, 'super_mbv_admin');
     await db.query(`UPDATE coordinators SET name = 'Родионов Давид Петрович' WHERE id = $1`, [id]);
-    expect(await c.service.personOf(DAVID)).toEqual({ login: DAVID, name: 'Родионов Давид Петрович', teamRole: 'Координатор', teamKinds: ['coordinator'] });
+    expect(await c.service.personOf(DAVID)).toEqual({ coordinatorId: id, login: DAVID, name: 'Родионов Давид Петрович', teamRole: 'Координатор', teamKinds: ['coordinator'] });
     await c.service.create(POLINA, 'super_mbv_admin');
-    expect(await c.service.personOf('p_ivanova')).toEqual({ login: 'p_ivanova', name: 'Полина Иванова', teamRole: null, teamKinds: [] });
+    expect(await c.service.personOf('p_ivanova')).toEqual({ coordinatorId: null, login: 'p_ivanova', name: 'Полина Иванова', teamRole: null, teamKinds: [] });
     expect(await c.service.personOf('нет_такого')).toBeNull();
   });
 
-  test('учётная запись без связи со справочником команды находит в нём человека по ФИО в любом порядке слов: имя и роли — оттуда', async () => {
+  test('совпадение ФИО без связи по ID не даёт прав Катализатора', async () => {
     const c = setup();
     await seedCoordinator(db, 'Артемкин Сергей', ['Катализатор']);
     // Завели вручную в «Пользователях» (не кнопкой «Сгенерировать пароль»): связи coordinator_id нет, ФИО — в другом порядке.
     const made = await c.service.create({ fullName: 'Сергей Артемкин', role: 'admin', generatePassword: true }, 'super_mbv_admin');
     if (!made.ok) throw new Error(made.message);
-    expect(await c.service.personOf(made.login)).toEqual({ login: made.login, name: 'Артемкин Сергей', teamRole: 'Катализатор', teamKinds: ['catalyst'] });
+    expect(await c.service.personOf(made.login)).toEqual({ login: made.login, coordinatorId: null, name: 'Сергей Артемкин', teamRole: null, teamKinds: [] });
   });
 
   test('учётная запись без связи находит участника команды по общему человеку из «Людей», даже при другом ФИО', async () => {
@@ -774,7 +774,7 @@ describe('пароли для команды из справочника', () =>
     const id = await seedCoordinator(db, 'Родионов Давид', ['Распределитель', 'Координатор', 'Катализатор']);
     await c.service.generatePassword({ coordinatorId: id }, 'super_mbv_admin');
     expect(await c.service.personOf(DAVID)).toEqual({
-      login: DAVID, name: 'Родионов Давид', teamRole: 'Катализатор, Координатор, Распределитель', teamKinds: ['catalyst', 'coordinator', 'distributor'],
+      coordinatorId: id, login: DAVID, name: 'Родионов Давид', teamRole: 'Катализатор, Координатор, Распределитель', teamKinds: ['catalyst', 'coordinator', 'distributor'],
     });
   });
 

@@ -1,3 +1,4 @@
+import { responsibleKey } from '../requests/responsible';
 import { useId } from 'react';
 import type { TeamActivity, TeamView, TeamWorkload } from '@contracts';
 import { FORMS, plural } from '../../entities/plural';
@@ -110,10 +111,11 @@ export function WorkloadSection({ workload }: { workload: TeamWorkload[] }) {
               </thead>
               <tbody>
                 {workload.map((w) => (
-                  <tr key={w.name ?? '\u0000nobody'}>
+                  <tr key={w.responsibleId ?? w.name ?? '\u0000nobody'}>
                     <th scope="row" className={styles.nameCell}>
-                      <button type="button" className={styles.linkBtn} onClick={() => nav.goTeamRequests({ who: w.name })}>
+                      <button type="button" className={styles.linkBtn} onClick={() => nav.goTeamRequests({ who: responsibleKey(w.name, w.responsibleId) || null })}>
                         {w.name ?? t.nobody}
+                        {w.responsibleId != null && workload.some(other => other !== w && other.name === w.name) && ' · №' + w.responsibleId}
                       </button>
                     </th>
                     <td className={`${styles.numCol} num`}>{w.open}</td>

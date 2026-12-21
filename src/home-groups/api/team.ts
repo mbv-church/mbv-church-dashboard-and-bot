@@ -27,15 +27,16 @@ export function buildTeam(
   const aging = AGING.map((a) => ({ label: a.label, count: open.filter((r) => r.waitingDays !== null && a.test(r.waitingDays)).length }));
   aging.push({ label: 'Дата неизвестна', count: open.filter((r) => r.waitingDays === null).length });
 
-  const byName = new Map<string | null, RequestItem[]>();
+  const byResponsible = new Map<number | string | null, RequestItem[]>();
   for (const r of open) {
-    const key = r.responsible?.trim() || null;
-    byName.set(key, [...(byName.get(key) ?? []), r]);
+    const key = r.responsibleId ?? (r.responsible?.trim() || null);
+    byResponsible.set(key, [...(byResponsible.get(key) ?? []), r]);
   }
-  const workload: TeamWorkload[] = [...byName.entries()].map(([name, items]) => {
+  const workload: TeamWorkload[] = [...byResponsible.entries()].map(([, items]) => {
     const days = items.map((r) => r.waitingDays).filter((d): d is number => d !== null);
     return {
-      name,
+      name: items[0]!.responsible?.trim() || null,
+      responsibleId: items[0]!.responsibleId,
       open: items.length,
       callback: items.filter((r) => r.bucket === 'callback').length,
       over7: items.filter((r) => (r.waitingDays ?? 0) > STUCK_DAYS).length,

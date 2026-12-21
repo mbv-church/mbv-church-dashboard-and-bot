@@ -89,6 +89,7 @@ export interface DashboardRequest {
   group_id: number | null;
   fio: string | null;
   responsible: string | null;
+  responsible_id?: number | null;
   status: RequestStatus;
   /** Дата заявки: из листа, а если её нет — дата появления записи. */
   date: string | null;
@@ -145,6 +146,7 @@ export interface RequestInput {
   age?: string | null;
   place?: string | null;
   responsible?: string | null;
+  responsibleId?: number;
   source?: string | null;
   ministry?: string | null;
   note?: string | null;
@@ -212,8 +214,8 @@ export class RequestsRepo {
       `INSERT INTO requests (type, status, fio, phone, phones, age, place, responsible, source,
                              ministry, note, extra, recommended, recommended_at, final_group,
                              cancel_reason, attendance, requested_at, group_id,
-                             manual_street, manual_schedule, hobby, profession, family_status, origin)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,'ui')
+                             manual_street, manual_schedule, hobby, profession, family_status, origin, responsible_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,'ui',$25)
        RETURNING id`,
       [
         input.type,
@@ -240,6 +242,7 @@ export class RequestsRepo {
         input.hobby ?? null,
         input.profession ?? null,
         input.family ?? null,
+        input.responsibleId ?? null,
       ],
     );
     await this.afterCreate(rows[0]!.id, input.type);
@@ -357,7 +360,7 @@ export class RequestsRepo {
               ep.deleted_at IS NOT NULL AS event_program_deleted, r.replaced_by_request_id, r.intake_intent, qs.answers AS survey_fields,
               ${PERSON('transport', 'transport', 'NULL')} AS transport,
               ${PERSON('full_name', 'full_name', 'r.fio')} AS fio,
-              r.responsible, r.status,
+              r.responsible, r.responsible_id::int AS responsible_id, r.status,
               coalesce(r.requested_at, r.created_at::date) AS date,
               ${PERSON('phone', 'phone', 'r.phone')} AS phone,
               CASE WHEN u.id IS NOT NULL THEN array_remove(ARRAY[u.phone], NULL)

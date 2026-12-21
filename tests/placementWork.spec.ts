@@ -125,8 +125,8 @@ describe('«в работе у»', () => {
     expect((await row(r)).responsible).toBeNull();
     const log = await audits();
     expect(log.map((x) => x.action)).toEqual(['request.assign', 'request.assign']);
-    expect(log[0].after).toEqual({ responsible: 'Анна Смирнова' });
-    expect(log[1].after).toEqual({ responsible: null });
+    expect(log[0].after).toEqual({ responsible: 'Анна Смирнова', responsibleId: null });
+    expect(log[1].after).toEqual({ responsible: null, responsibleId: null });
   });
 
   test('то же значение повторно не пишется в журнал', async () => {

@@ -327,21 +327,23 @@ export class StaffRepo {
   }
 
   /**
-   * Как зовут человека в справочнике команды и его роли там (участник команды — `MEMBER_OF_STAFF`: связь, общий человек
-   * или ФИО), а если в команде его нет — ФИО учётной записи. Ролей бывает несколько: смыслы приходят списком без повторов.
+   * Роли и права только по связи с координатором или общей карточкой человека.
+   * Одного совпадения имени для авторизации недостаточно.
    */
-  async displayName(login: string): Promise<{ name: string; teamRole: string | null; teamKinds: TeamRoleKind[] } | null> {
-    const { rows } = await this.db.query<{ name: string; team_role: string | null; team_kinds: TeamRoleKind[] }>(
-      `SELECT COALESCE(c.name, s.full_name) AS name, coordinator_role_names(c.id) AS team_role,
+  async displayName(login: string): Promise<{ coordinatorId: number | null; name: string; teamRole: string | null; teamKinds: TeamRoleKind[] } | null> {
+    const { rows } = await this.db.query<{ coordinator_id: number | null; name: string; team_role: string | null; team_kinds: TeamRoleKind[] }>(
+      `SELECT c.id::int AS coordinator_id,
+              COALESCE(c.name, s.full_name) AS name, coordinator_role_names(c.id) AS team_role,
               ARRAY(SELECT DISTINCT r.kind FROM coordinator_roles cr JOIN team_roles r ON r.id = cr.role_id
                      WHERE cr.coordinator_id = c.id AND r.kind IS NOT NULL ORDER BY r.kind) AS team_kinds
          FROM staff s
          LEFT JOIN coordinators c ON c.id = (${MEMBER_OF_STAFF('s')})
+           AND (c.id=s.coordinator_id OR c.user_id=s.user_id OR c.person_id=s.person_id)
         WHERE lower(s.login) = lower($1)`,
       [login],
     );
     const row = rows[0];
-    return row ? { name: row.name, teamRole: row.team_role, teamKinds: row.team_kinds } : null;
+    return row ? { coordinatorId: row.coordinator_id, name: row.name, teamRole: row.team_role, teamKinds: row.team_kinds } : null;
   }
 
   async isLinkedCatalyst(login: string): Promise<boolean> {

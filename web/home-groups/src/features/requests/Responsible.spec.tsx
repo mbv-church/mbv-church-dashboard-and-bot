@@ -4,7 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { App } from '../../app/App';
 import { buildRequests } from '../../fixtures/build';
-import { RESP_NOBODY } from '../../shared/nav';
+import { choices } from './responsible';
+import { RESP_MINE, RESP_NOBODY } from '../../shared/nav';
 import { currentSearch, renderAt, stubFetchWithFixtures } from '../../test/render';
 import { countBuckets, filterByBucket, filterByResponsible, responsibleNames } from './model';
 
@@ -153,4 +154,14 @@ describe('«Заявки»: отбор «В работе у» (экран)', () 
     await user.type(box, 'пётр г');
     expect(rowsOf()).toHaveLength(filterByResponsible(items, 'Пётр Г.').length);
   });
+});
+
+test('однофамильцы и старые назначения остаются раздельными после переименования', () => {
+  const rows = [1, 2, null].map(responsibleId => ({responsibleId, responsible:'Тёзка'}));
+  expect(choices(rows).map(o => o.key).sort()).toEqual(['coord:1','coord:2','legacy:Тёзка']);
+  expect(filterByResponsible(rows, 'Тёзка')).toEqual([]);
+  expect(filterByResponsible(rows, RESP_MINE, 'coord:2')).toEqual([rows[1]]);
+  rows[1]!.responsible = 'Новое имя';
+  expect(filterByResponsible(rows, 'coord:2')).toEqual([rows[1]]);
+  expect(filterByResponsible(rows, 'legacy:Тёзка')).toEqual([rows[2]]);
 });

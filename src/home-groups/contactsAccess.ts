@@ -24,7 +24,7 @@ import type {
 /** Кто смотрит: роль входа и, при личном входе, человек из справочника команды. */
 export interface Viewer {
   role: Role;
-  person: { name: string; teamKinds: readonly TeamRoleKind[] } | null;
+  person: { coordinatorId?: number | null; name: string; teamKinds: readonly TeamRoleKind[] } | null;
 }
 
 /** Лидеры: им видны контакты всех камерных групп. Решает смысл роли из справочника, а не её название. */
@@ -32,14 +32,22 @@ const LEADER_KINDS: ReadonlySet<TeamRoleKind> = new Set(['catalyst', 'senior']);
 /** Видят все контакты, кроме камерных групп: лидеры и старший распределитель (он смотрит за всеми заявками). */
 const ALL_CONTACTS_KINDS: ReadonlySet<TeamRoleKind> = new Set(['catalyst', 'senior', 'senior_distributor']);
 
-const sameName = (a: string | null | undefined, b: string | null | undefined): boolean =>
-  !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+type PersonalViewer = NonNullable<Viewer['person']>;
 
-/** Имя вошедшего, если его контакты ограничены; null — видит всё (кроме камерных групп, см. `seesChamberContacts`). */
-function restrictedName(viewer: Viewer): string | null {
+// По имени совместимы только старые представления без обоих полей ID.
+// Явный null — нет однозначной связи, совпадение ФИО не открывает контакты.
+function owns(person: PersonalViewer, id: number | null | undefined, name: string | null): boolean {
+  if (id === undefined && person.coordinatorId === undefined) {
+    return !!name && !!person.name && person.name.trim().toLowerCase() === name.trim().toLowerCase();
+  }
+  return id != null && id === person.coordinatorId;
+}
+
+/** Участник команды, если его контакты ограничены; null — видит всё (кроме камерных групп, см. `seesChamberContacts`). */
+function restrictedPerson(viewer: Viewer): PersonalViewer | null {
   if (viewer.role === 'super' || viewer.person === null) return null;
   if (viewer.person.teamKinds.some((k) => ALL_CONTACTS_KINDS.has(k))) return null;
-  return viewer.person.name;
+  return viewer.person;
 }
 
 /**
@@ -52,10 +60,10 @@ export function maskPhone(phone: string | null): string | null {
 }
 
 /** Видит ли вошедший адрес и телефоны камерной группы: полный и общий вход, лидеры и её координатор. */
-export function seesChamberContacts(viewer: Viewer, coordinator: string | null): boolean {
+export function seesChamberContacts(viewer: Viewer, coordinator: string | null, coordinatorId?: number | null): boolean {
   if (viewer.role === 'super' || viewer.person === null) return true;
   if (viewer.person.teamKinds.some((k) => LEADER_KINDS.has(k))) return true;
-  return sameName(viewer.person.name, coordinator);
+  return owns(viewer.person, coordinatorId, coordinator);
 }
 
 // ── заявки ─────────────────────────────────────────────────────────────────
@@ -87,25 +95,25 @@ function maskOther(o: OtherItem): OtherItem {
 
 /** Заявки и обращения для вошедшего: чужие и ничьи — без контактов. */
 export function requestsFor(view: RequestsView, viewer: Viewer): RequestsView {
-  const name = restrictedName(viewer);
-  if (name === null) return view;
+  const person = restrictedPerson(viewer);
+  if (person === null) return view;
   return {
     ...view,
-    items: view.items.map((r) => (sameName(r.responsible, name) ? r : maskRequest(r))),
-    others: view.others.map((o) => (sameName(o.responsible, name) ? o : maskOther(o))),
+    items: view.items.map((r) => (owns(person, r.responsibleId, r.responsible) ? r : maskRequest(r))),
+    others: view.others.map((o) => (owns(person, o.responsibleId, o.responsible) ? o : maskOther(o))),
   };
 }
 
 // ── группы ─────────────────────────────────────────────────────────────────
 
 /** Группы, контакты которых вошедшему открыты: его группы как координатора и те, куда он утвердил человека. */
-function ownGroupIds(groups: GroupsView, requests: RequestsView, name: string): Set<number> {
+function ownGroupIds(groups: GroupsView, requests: RequestsView, person: PersonalViewer): Set<number> {
   const ids = new Set<number>();
-  for (const g of groups.items) if (sameName(g.coordinator, name)) ids.add(g.id);
-  for (const r of requests.items) if (r.finalGroup && sameName(r.responsible, name)) ids.add(r.finalGroup.id);
+  for (const g of groups.items) if (owns(person, g.coordinatorId, g.coordinator)) ids.add(g.id);
+  for (const r of requests.items) if (r.finalGroup && owns(person, r.responsibleId, r.responsible)) ids.add(r.finalGroup.id);
   // «Хочу открыть группу», взятое себе: потенциальная группа по нему — тоже его.
   for (const o of requests.others) {
-    if (!sameName(o.responsible, name)) continue;
+    if (!owns(person, o.responsibleId, o.responsible)) continue;
     if (o.ownGroup) ids.add(o.ownGroup.id);
   }
   return ids;
@@ -138,14 +146,14 @@ function withMaskedPhones(g: GroupItem): GroupItem {
 
 /** Список групп для вошедшего. */
 export function groupsFor(view: GroupsView, viewer: Viewer, requests: RequestsView): GroupsView {
-  const name = restrictedName(viewer);
-  const own = name !== null ? ownGroupIds(view, requests, name) : null;
-  if (name === null && !view.items.some((g) => g.chamber)) return view;
+  const person = restrictedPerson(viewer);
+  const own = person !== null ? ownGroupIds(view, requests, person) : null;
+  if (person === null && !view.items.some((g) => g.chamber)) return view;
   return {
     ...view,
     items: view.items.map((g) => {
-      if (g.chamber && !seesChamberContacts(viewer, g.coordinator)) return withoutChamberContacts(g);
-      if (name === null || own?.has(g.id)) return g;
+      if (g.chamber && !seesChamberContacts(viewer, g.coordinator, g.coordinatorId)) return withoutChamberContacts(g);
+      if (person === null || own?.has(g.id)) return g;
       return withMaskedPhones(g);
     }),
   };
@@ -159,13 +167,13 @@ function maskPerson(p: PersonItem, keepPhone = false): PersonItem {
 
 /** Справочник людей: открыты люди из своих заявок и из состава своих групп (как координатора). */
 export function peopleFor(view: PeopleView, viewer: Viewer, groups: GroupsView, requests: RequestsView): PeopleView {
-  const name = restrictedName(viewer);
-  if (name === null) return view;
-  const ownRequests = new Set([...requests.items, ...requests.others].filter((r) => sameName(r.responsible, name)).map((r) => r.id));
-  const ownGroupCodes = new Set(groups.items.filter((g) => sameName(g.coordinator, name)).map((g) => g.code));
+  const person = restrictedPerson(viewer);
+  if (person === null) return view;
+  const ownRequests = new Set([...requests.items, ...requests.others].filter((r) => owns(person, r.responsibleId, r.responsible)).map((r) => r.id));
+  const ownGroupCodes = new Set(groups.items.filter((g) => owns(person, g.coordinatorId, g.coordinator)).map((g) => g.code));
   // Номер ведущего виден всем, как в справочнике групп (`withMaskedPhones`): это тот же номер из той же карточки. Кроме
   // камерных групп — там телефоны ведущих скрыты и в «Людях».
-  const openLeaderGroups = new Set(groups.items.filter((g) => !g.chamber || seesChamberContacts(viewer, g.coordinator)).map((g) => g.id));
+  const openLeaderGroups = new Set(groups.items.filter((g) => !g.chamber || seesChamberContacts(viewer, g.coordinator, g.coordinatorId)).map((g) => g.id));
   return {
     ...view,
     items: view.items.map((p) =>
@@ -180,9 +188,9 @@ export function peopleFor(view: PeopleView, viewer: Viewer, groups: GroupsView, 
 
 /** Черновик группы по заявке: телефон человека — только если заявка его. */
 export function draftFor(draft: GroupDraftView, viewer: Viewer, requests: RequestsView): GroupDraftView {
-  const name = restrictedName(viewer);
-  if (name === null || !draft.fields['phone']) return draft;
-  const mine = [...requests.items, ...requests.others].some((r) => r.id === draft.requestId && sameName(r.responsible, name));
+  const person = restrictedPerson(viewer);
+  if (person === null || !draft.fields['phone']) return draft;
+  const mine = [...requests.items, ...requests.others].some((r) => r.id === draft.requestId && owns(person, r.responsibleId, r.responsible));
   if (mine) return draft;
   const { phone: _hidden, ...fields } = draft.fields;
   return { ...draft, fields };
@@ -190,10 +198,10 @@ export function draftFor(draft: GroupDraftView, viewer: Viewer, requests: Reques
 
 /** Найденный на «Наборах» участник: при ограниченном входе — последние цифры телефона, чтобы отличить тёзок. */
 export function kitPersonFor(person: KitPerson, viewer: Viewer): KitPerson {
-  return restrictedName(viewer) === null ? person : { ...person, phone: maskPhone(person.phone) };
+  return restrictedPerson(viewer) === null ? person : { ...person, phone: maskPhone(person.phone) };
 }
 
 /** Список выданных наборов: каждой строке — то же правило, что и найденному участнику. */
 export function kitsIssuedFor(view: KitsIssuedView, viewer: Viewer): KitsIssuedView {
-  return restrictedName(viewer) === null ? view : { ...view, items: view.items.map((p) => kitPersonFor(p, viewer)) };
+  return restrictedPerson(viewer) === null ? view : { ...view, items: view.items.map((p) => kitPersonFor(p, viewer)) };
 }

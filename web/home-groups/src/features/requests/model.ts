@@ -1,3 +1,4 @@
+import { responsibleKey, type Responsible } from './responsible';
 import type { BotNotice, Candidate, GroupBrief, GroupItem, Proposal, RequestItem } from '@contracts';
 import type { BucketFilter } from '../../entities/buckets';
 import { phoneDigits } from '../../entities/format';
@@ -43,12 +44,16 @@ export function searchRequests(items: readonly RequestItem[], query: string): Re
  * Применяется вместе с поиском до счётчиков чипов, поэтому числа на чипах и очередь обзвона
  * (с соседними заявками в карточке) видят один и тот же список.
  */
-export function filterByResponsible<T extends Pick<RequestItem, 'responsible'>>(items: readonly T[], who: string, myName?: string | null): T[] {
+export function filterByResponsible<T extends Responsible>(items: readonly T[], who: string, myName?: string | null): T[] {
   if (!who || who === RESP_ALL) return [...items];
   if (who === RESP_NOBODY) return items.filter((r) => !r.responsible?.trim());
   // Без имени (общий вход) «мои» не к чему привязать — показываем всё, а не пустой список.
-  if (who === RESP_MINE) return myName ? items.filter((r) => !r.responsible?.trim() || r.responsible.trim() === myName) : [...items];
-  return items.filter((r) => r.responsible?.trim() === who);
+  if (who === RESP_MINE) return myName ? items.filter((r) => !r.responsible?.trim() || responsibleKey(r.responsible, r.responsibleId) === myName) : [...items];
+  const key = (r: T) => responsibleKey(r.responsible, r.responsibleId);
+  if (/^(coord|legacy):/.test(who)) return items.filter(r => key(r) === who);
+  // Совместимость со старыми ссылками по ФИО, только если назначение однозначно.
+  const matches = items.filter(r => r.responsible?.trim() === who);
+  return new Set(matches.map(key)).size <= 1 ? matches : [];
 }
 
 /** Имена для списка «В работе у»: без пустых и повторов, по алфавиту. */

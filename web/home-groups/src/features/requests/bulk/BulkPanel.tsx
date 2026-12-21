@@ -1,3 +1,4 @@
+import { assignmentChoices } from '../responsible';
 import { useEffect, useId, useRef, useState } from 'react';
 import { pluralForm } from '../../../entities/plural';
 import { ru } from '../../../shared/i18n/ru';
@@ -18,7 +19,7 @@ const NOBODY = '\u0000nobody';
 
 function question(asked: BulkRequest, n: number): string {
   if (asked.kind === 'assign') {
-    return asked.who === null ? b.confirmAssignNobody(genitive(n)) : b.confirmAssign(accusative(n), asked.who);
+    return asked.who === null ? b.confirmAssignNobody(genitive(n)) : b.confirmAssign(accusative(n), asked.label ?? asked.who);
   }
   return asked.value ? b.confirmNeedCall(genitive(n)) : b.confirmClearCall(genitive(n));
 }
@@ -77,7 +78,8 @@ function BulkBar({ bulk }: { bulk: BulkState }) {
   const selectId = useId();
   const meta = useFormMeta();
   const [who, setWho] = useState('');
-  const coordinators = meta.data?.coordinators ?? [];
+  const coordinators = assignmentChoices(meta.data);
+  const selected = coordinators.find(c => c.key === who);
 
   return (
     <section className={styles.bar} aria-label={b.barLabel}>
@@ -97,16 +99,16 @@ function BulkBar({ bulk }: { bulk: BulkState }) {
             {b.assignPlaceholder}
           </option>
           <option value={NOBODY}>{b.assignNobody}</option>
-          {coordinators.map((name) => (
-            <option key={name} value={name}>
-              {name}
+          {coordinators.map(c => (
+            <option key={c.key} value={c.key}>
+              {c.label}
             </option>
           ))}
         </select>
         <Button
           variant="primary"
-          disabled={bulk.running || who === ''}
-          onClick={() => bulk.ask({ kind: 'assign', who: who === NOBODY ? null : who })}
+          disabled={bulk.running || (!selected && who !== NOBODY)}
+          onClick={() => bulk.ask({ kind: 'assign', who: selected?.name ?? null, responsibleId: meta.data?.coordinatorOptions ? selected?.id ?? null : undefined, label: selected?.label })}
         >
           {b.assign}
         </Button>

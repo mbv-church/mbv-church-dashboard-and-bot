@@ -27,6 +27,7 @@ export interface WorkSubject {
   /** Поля из таблицы церкви, как записаны: для формы правки. */
   table: RequestTableFields;
   responsible: string | null;
+  responsibleId?: number | null;
   callback: boolean;
   /** Метка «Странный человек» на человеке записи; null — нет. */
   strange: StrangeMark | null;
@@ -56,6 +57,7 @@ export function subjectOfRequest(r: RequestItem): WorkSubject {
     note: r.note,
     table: r.table,
     responsible: r.responsible,
+    responsibleId: r.responsibleId,
     callback: r.callback,
     strange: r.strange,
     state: r.bucket === 'done' ? 'done' : r.bucket === 'cancelled' ? 'cancelled' : 'open',
@@ -81,6 +83,7 @@ export function subjectOfOther(o: OtherItem): WorkSubject {
     note: o.note,
     table: o.table,
     responsible: o.responsible,
+    responsibleId: o.responsibleId,
     callback: o.callback,
     strange: o.strange,
     state: o.state,

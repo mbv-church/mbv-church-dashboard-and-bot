@@ -210,22 +210,26 @@ export function createFormMeta(deps: {
   directions: Pick<GroupDirectionsRepo, 'list'>;
   groups: Pick<GroupsRepo, 'forDashboard'>;
 }): () => Promise<FormMeta> {
-  return async () => ({
-    districts: [...ALL_DISTRICTS],
-    groupDirections: (await deps.directions.list()).map((d) => d.name),
-    groupStatuses: [...ALL_GROUP_STATUSES],
-    compositions: [...COMPOSITIONS],
-    requestStatuses: [...REQUEST_STATUSES],
-    requestTypes: REQUEST_TYPES,
-    ageGroups: [...GROUP_AGE_BUCKETS],
-    coordinators: (await deps.coordinators.listActive()).map((c) => c.name),
-    teamRoles: (await deps.teamRoles.list()).map((r) => ({ id: r.id, name: r.name })),
-    scheduleDays: SCHEDULE_DAYS.map(({ value, label }) => ({ value, label })),
-    scheduleTimes: SCHEDULE_TIMES.map(({ value, label }) => ({ value, label })),
-    churches: allChurchOptions(),
-    mdgStatuses: MDG_STATUSES,
-    openToNew: OPEN_TO_NEW,
-    defaultCapacity: deps.defaultCapacity,
-    groups: (await deps.groups.forDashboard()).map((g) => ({ id: g.id, code: groupCode(g.id), leader: g.leader })),
-  });
+  return async () => {
+    const team = await deps.coordinators.listActive();
+    return {
+      districts: [...ALL_DISTRICTS],
+      groupDirections: (await deps.directions.list()).map((d) => d.name),
+      groupStatuses: [...ALL_GROUP_STATUSES],
+      compositions: [...COMPOSITIONS],
+      requestStatuses: [...REQUEST_STATUSES],
+      requestTypes: REQUEST_TYPES,
+      ageGroups: [...GROUP_AGE_BUCKETS],
+      coordinatorOptions: team.map(({id,name}) => ({id,name})),
+      coordinators: team.map((c) => c.name),
+      teamRoles: (await deps.teamRoles.list()).map((r) => ({ id: r.id, name: r.name })),
+      scheduleDays: SCHEDULE_DAYS.map(({ value, label }) => ({ value, label })),
+      scheduleTimes: SCHEDULE_TIMES.map(({ value, label }) => ({ value, label })),
+      churches: allChurchOptions(),
+      mdgStatuses: MDG_STATUSES,
+      openToNew: OPEN_TO_NEW,
+      defaultCapacity: deps.defaultCapacity,
+      groups: (await deps.groups.forDashboard()).map((g) => ({ id: g.id, code: groupCode(g.id), leader: g.leader })),
+    };
+  };
 }

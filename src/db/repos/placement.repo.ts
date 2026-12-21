@@ -596,22 +596,31 @@ export class PlacementRepo {
   }
 
   /** «В работе у»: кто из координаторов занимается заявкой. Имя служителя — не персональные данные заявителя, в журнал идёт. */
-  async assign(requestId: number, responsible: string | null, actor: string): Promise<ActionOutcome> {
-    const name = (responsible ?? '').trim() || null;
+  async assign(requestId: number, responsible: string | null, actor: string, responsibleId?: number | null): Promise<ActionOutcome> {
+    let name = (responsible ?? '').trim() || null;
+    if (responsibleId !== undefined && (responsibleId === null ? name !== null :
+        !Number.isSafeInteger(responsibleId) || responsibleId <= 0)) return fail('bad_request', 'Проверьте ответственного.');
     if ((name ?? '').length > 200) return fail('bad_request', 'Слишком длинное имя (до 200 знаков).');
     return this.tx(async (c) => {
       const state = await this.lockOpenRequest(c, requestId);
       if (PlacementRepo.isFailure(state)) return state;
-      const { rows } = await c.query<{ responsible: string | null }>('SELECT responsible FROM requests WHERE id = $1', [requestId]);
+      if (responsibleId != null) {
+        const selected = await c.query('SELECT name FROM coordinators WHERE id=$1 AND archived_at IS NULL FOR SHARE', [responsibleId]);
+        if (!selected.rowCount) return fail('conflict', 'Ответственный больше недоступен. Обновите список.');
+        name = selected.rows[0].name;
+      }
+      const { rows } = await c.query<{ responsible: string | null; cid: number | null }>(
+        'SELECT responsible, responsible_id::int AS cid FROM requests WHERE id = $1', [requestId]);
       const old = rows[0]!.responsible;
-      if (old === name) return { ok: true } as const;
-      await c.query(
-        `UPDATE requests SET responsible = $2,
+      if (old === name && (responsibleId === undefined || responsibleId === rows[0]!.cid)) return { ok: true } as const;
+      const assigned = await c.query(
+        `UPDATE requests SET responsible = $2, responsible_id = $3,
                 origin = CASE WHEN origin = 'таблица' THEN 'ui' ELSE origin END
-          WHERE id = $1`,
-        [requestId, name],
+          WHERE id = $1 RETURNING responsible_id::int AS cid`,
+        [requestId, name, responsibleId ?? null],
       );
-      await this.audit(c, actor, 'request.assign', requestId, { responsible: old }, { responsible: name }, null);
+      await this.audit(c, actor, 'request.assign', requestId, { responsible: old, responsibleId: rows[0]!.cid },
+        { responsible: name, responsibleId: assigned.rows[0].cid }, null);
       return { ok: true } as const;
     });
   }

@@ -99,6 +99,10 @@ function optionalId(form: URLSearchParams, name: string): number | null | 'inval
   return Number(raw);
 }
 
+function assignmentId(value: string | null): number | undefined {
+  return value && /^coord:[1-9][0-9]{0,14}$/.test(value) ? Number(value.slice(6)) : undefined;
+}
+
 export function parseGroupForm(form: URLSearchParams): Parsed<GroupInput> {
   const leader = text(form, 'leader');
   if (!leader) return { ok: false, error: 'Укажите ФИО ведущего.' };
@@ -171,7 +175,8 @@ export function parseGroupForm(form: URLSearchParams): Parsed<GroupInput> {
       time: text(form, 'time'),
       people,
       ...(capacity === undefined ? {} : { capacity }),
-      coordinator: text(form, 'coordinator'),
+      coordinator: assignmentId(text(form, 'coordinator')) ? null : text(form, 'coordinator'),
+      coordinatorId: assignmentId(text(form, 'coordinator')),
       coLeader: text(form, 'coLeader'),
       coLeaderPhone: phoneText(form, 'coLeaderPhone'),
       feedbackAt,
@@ -255,7 +260,8 @@ export function parseRequestForm(form: URLSearchParams): Parsed<RequestInput> {
       ...phone(form),
       age: text(form, 'age'),
       place: text(form, 'place'),
-      responsible: text(form, 'responsible'),
+      responsible: assignmentId(text(form, 'responsible')) ? null : text(form, 'responsible'),
+      responsibleId: assignmentId(text(form, 'responsible')),
       source: text(form, 'source'),
       ministry: text(form, 'ministry'),
       note: text(form, 'note'),
