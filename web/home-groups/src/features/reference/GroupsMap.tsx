@@ -1,3 +1,4 @@
+import { mapHintHtml } from './mapHint';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { GroupItem, MapBootstrap, MapSnapshotBody, MapSnapshotOk } from '@contracts';
@@ -24,7 +25,6 @@ type Kind = 'active' | 'potential';
 /** Закрытой и аннулированной группе на карте не место: туда не направляют. «Потенциальная» — свой переключатель, остальное — «Действующие». */
 const OFF_MAP: ReadonlySet<string> = new Set(['Закрыта', 'Аннулирована']);
 const kindOf = (g: GroupItem): Kind | null => (OFF_MAP.has(g.status) ? null : g.status === 'Потенциальная' ? 'potential' : 'active');
-const label = (g: GroupItem): string => `${g.code}, ${g.leader}`;
 /** Онлайн-группа помечена районом «Онлайн» (как в подборе, `plan/engine.ts`): своего поля «формат» у группы нет. */
 export const ONLINE_DISTRICT = 'Онлайн';
 const isOnline = (g: GroupItem): boolean => g.district === ONLINE_DISTRICT;
@@ -159,7 +159,7 @@ export function GroupsMap({ autoShow = false }: { autoShow?: boolean }) {
     if (!map || !ymaps) return;
     for (const p of placemarks.current) map.geoObjects.remove(p);
     placemarks.current = withCoords.map((g) => {
-      const p = new ymaps.Placemark([g.coords!.lat, g.coords!.lon], { hintContent: label(g) }, { preset: presetOf(g) });
+      const p = new ymaps.Placemark([g.coords!.lat, g.coords!.lon], { hintContent: mapHintHtml(g) }, { preset: presetOf(g) });
       p.events.add('click', () => openRef.current(g.id));
       map.geoObjects.add(p);
       return p;

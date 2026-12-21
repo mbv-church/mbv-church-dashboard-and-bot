@@ -476,6 +476,7 @@ export interface RequestItem {
   familyKind: FamilyKind | null;
   transport?: 'walk' | 'transit' | 'car' | null;
   /** Заявка как она пришла: что человек заполнил сам, в порядке показа. */
+  profileReview?: boolean;
   original: OriginalField[];
   /** Куда человека утвердили (для bucket = done). */
   finalGroup: GroupBrief | null;
@@ -1116,6 +1117,7 @@ export interface OtherItem {
   familyKind: FamilyKind | null;
   transport?: 'walk' | 'transit' | 'car' | null;
   cancelReason: string | null;
+  profileReview?: boolean;
   original: OriginalField[];
   table: RequestTableFields;
   log: LogEntry[];

@@ -71,6 +71,7 @@ const WITH_USER = `
 /** Заявка в том виде, в каком её ждёт дашборд: имена полей как в листе ЗАЯВКИ. */
 export interface DashboardRequest {
   transport?: 'walk' | 'transit' | 'car' | null;
+  profile_review?: boolean;
   survey_fields?: { label: string; value: string }[] | null;
   intake_intent?: 'join' | 'home' | 'lead' | 'open' | null;
   id: number;
@@ -377,6 +378,12 @@ export class RequestsRepo {
               ${PERSON('family_status', 'family_status', 'r.family_status')} AS family,
               -- Вариант семейного положения — у человека (миграция 070); у старой заявки без человека — из её текста.
               ${PERSON('family_kind', 'family_kind', 'family_kind_of(r.family_status)')} AS family_kind,
+              r.intake_snapshot IS NOT NULL AND (
+                lower(btrim(r.intake_snapshot->>'fio')) <> lower(btrim(coalesce(u.full_name,p.full_name)))
+                OR person_phone_key(r.intake_snapshot->>'phone') <> person_phone_key(coalesce(u.phone,p.phone))
+                OR r.intake_snapshot->>'age' <> coalesce(u.age,p.age)
+                OR lower(btrim(r.intake_snapshot->>'address')) <> lower(btrim(coalesce(u.address_raw,p.address)))
+              ) IS TRUE AS profile_review,
               coalesce(s.answers->>'fio', r.fio, u.full_name) AS raw_fio,
               coalesce(s.answers->>'phone', r.phone, u.phone) AS raw_phone, r.phones AS raw_phones,
               coalesce(s.answers->>'age', r.age, u.age) AS raw_age, coalesce(s.answers->>'location', r.place, u.location) AS raw_place,
@@ -387,7 +394,9 @@ export class RequestsRepo {
          LEFT JOIN persons p ON p.id = r.person_id
          LEFT JOIN group_questionnaires qs ON qs.request_id = r.id AND (qs.user_id = r.user_id OR qs.person_id = r.person_id)
          LEFT JOIN event_programs ep ON ep.id = r.event_program_id
-         LEFT JOIN LATERAL (SELECT answers FROM event_surveys WHERE registration_id = r.event_registration_id ORDER BY submitted_at, id LIMIT 1) s ON true
+         LEFT JOIN LATERAL (SELECT coalesce(r.intake_snapshot,
+           (SELECT answers FROM event_surveys WHERE registration_id = r.event_registration_id ORDER BY submitted_at, id LIMIT 1)
+         ) AS answers) s ON true
         WHERE r.archived_at IS NULL
         ORDER BY coalesce(r.requested_at, r.created_at::date) DESC, r.id DESC`,
     );

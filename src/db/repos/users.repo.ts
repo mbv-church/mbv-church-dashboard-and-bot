@@ -195,7 +195,13 @@ export class UsersRepo {
       const column = COLUMNS[key as keyof ProfilePatch];
       if (!column) continue;
       values.push(value);
-      sets.push(`${column} = $${values.length}`);
+      // Имя и телефон связаны со справочниками. Менять их можно в карточке,
+      // анкета лишь заполняет пустые поля, в том числе при одновременных отправках.
+      const param = `$${values.length}`;
+      const next = key === 'fio' || key === 'phone'
+        ? `CASE WHEN nullif(btrim(${column}), '') IS NULL THEN ${param} ELSE ${column} END`
+        : param;
+      sets.push(`${column} = ${next}`);
     }
     if (sets.length === 0) return;
 

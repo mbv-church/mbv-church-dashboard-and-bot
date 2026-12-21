@@ -37,7 +37,7 @@ test('анкета относится только к своей заявке, �
 });
 
 test.each(['join','open'] as const)('QR %s: проверка роли, запись данных и сохранение по ID', async intent=>{
-  const user=await seedUser(db,{id:'777',platform:'max'});
+  const user=await seedUser(db,{id:'777',platform:'max',fio:'Тест Тестов',phone:'+79001112233'});
   await db.query("INSERT INTO staff (login,full_name,role,created_by,user_id) VALUES ('tester','Тест','admin','test',$1)",[user]);
   expect(await surveyAllowed(db,user,'567')).toBe(false);
   const coord=await seedCoordinator(db,'Тест',['Катализатор']);
@@ -102,4 +102,29 @@ test.each([null,'transit'])('QR без дополнительных ответо
   expect(await send(key,'join',data,false)).toBe(200);
   expect((await db.query('SELECT transport FROM group_questionnaires')).rows).toEqual([{transport:null}]);
   expect((await new RequestsRepo(db).forDashboard())[0]?.transport).toBe(transport);
+});
+
+test('повторная анкета MAX сохраняет ответ отдельно от карточки и назначений', async () => {
+  const fio = 'Иванов Иван Иванович';
+  const user = await seedUser(db,{id:'567',platform:'max',fio,phone:'+79001112233'});
+  await db.query("UPDATE users SET age='40-55',address_raw='Невский проспект' WHERE id=$1",[user]);
+  const coord = await seedCoordinator(db,fio,['Катализатор']);
+  await db.query('UPDATE coordinators SET user_id=$1 WHERE id=$2',[user,coord]);
+  const repo = new RequestsRepo(db);
+  const old = await repo.create(user,'join_group');
+  await db.query('UPDATE requests SET responsible=$1 WHERE id=$2',[fio,old.id]);
+  const key = new URL(await webLink(db,origin,user,'join','+79001112233')).hash.slice(1);
+  const submit = groupSurvey(db,'567');
+  const receipt = {};
+  expect(await submit(key,'join',null,true,receipt)).toBe(200);
+  expect(receipt).toMatchObject({profile:{fio,age:'40-55',address:'Невский проспект'}});
+  const data={transport:['На машине'],job:['Тест'],fio:['Тест Тестович'],address:['Улица Садовая'],age:['25-40'],channel:['max'],agree:['yes']};
+  expect(await submit(key,'join',data,false)).toBe(200);
+  expect((await db.query('SELECT name FROM coordinators WHERE id=$1',[coord])).rows[0].name).toBe(fio);
+  expect((await db.query('SELECT profession,transport FROM users WHERE id=$1',[user])).rows[0])
+    .toEqual({profession:null,transport:null});
+  const all = await repo.forDashboard();
+  expect(all.find(r=>r.id===old.id)?.responsible).toBe(fio);
+  expect(all.find(r=>r.id!==old.id)).toMatchObject({profile_review:true,fio,age:'40-55',address:'Невский проспект',
+    raw:{fio:'Тест Тестович',age:'25-40',address:'Улица Садовая'}});
 });

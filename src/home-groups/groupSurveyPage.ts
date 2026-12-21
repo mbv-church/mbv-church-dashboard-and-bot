@@ -178,6 +178,13 @@ export const surveyScript = `
     const res = await fetch(location.pathname,{ method:'POST', credentials:'omit', referrerPolicy:'no-referrer',
       headers:{'Content-Type':'application/json'}, body:JSON.stringify({key, data}) });
     response = await res.json();
+    if (res.ok && !data && web && !mail && response.profile) {
+      for (const key of ['fio','age','address']) {
+        const el = form.elements[key];
+        if (!el.value && response.profile[key]) el.value = response.profile[key];
+      }
+      document.querySelector('#verified').textContent = 'Телефон и согласие подтверждены в MAX. Проверьте данные. Если они отличаются от карточки, координатор увидит оба варианта.';
+    }
     if (res.ok && !data && !demo) document.querySelector('header p').textContent =
       web ? (location.pathname.endsWith('open') ? 'Хочу принимать группу у себя дома и вести встречи.' : 'После регистрации вам позвонит распределитель.') : 'Основная заявка уже принята.';
     return res.status;
