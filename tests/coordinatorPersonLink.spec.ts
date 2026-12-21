@@ -1,3 +1,4 @@
+import { PlacementRepo } from '../src/db/repos/placement.repo.js';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { CoordinatorsRepo, CoordinatorTakenError } from '../src/db/repos/coordinators.repo.js';
@@ -88,4 +89,29 @@ describe('привязка уже заведённых (миграция 056)', 
     expect((await repo.findActive(lone.id))!.person_key).toMatch(/^p\d+$/);
     expect((await db.query('SELECT link_unlinked_coordinators() AS n')).rows[0].n).toBe(0);
   });
+});
+
+test('тёзки: назначение по ID, независимое переименование, неоднозначная строка не даёт связи', async () => {
+  const name = 'Смирнов Александр';
+  const add = async () => repo.create({name,roles:ROLE,person:{personId:await person(name)}});
+  const a = await add();
+  const b = await add();
+  const {rows} = await db.query(`INSERT INTO requests (type,fio,status,origin,responsible)
+    VALUES ('join_group','Тест','Новая','ui',$1) RETURNING id::int, responsible_id`,[name]);
+  expect(rows[0].responsible_id).toBeNull();
+  const id=rows[0].id;
+  const placement=new PlacementRepo(db);
+  expect(await placement.assign(id,'Старая подпись','test',a.id)).toMatchObject({ok:true});
+  expect(await placement.assign(id,name,'test',b.id)).toMatchObject({ok:true});
+  await db.query(`INSERT INTO groups (leader,district,direction_id,status,source,coordinator_id)
+    VALUES ('В','Приморский',group_direction_id('очно'),'Функционирует','ui',$1)`,[a.id]);
+  await repo.rename(a.id,{name:'Другое имя',roles:ROLE});
+  expect((await db.query('SELECT coordinator FROM groups')).rows[0].coordinator).toBe('Другое имя');
+  expect((await db.query('SELECT responsible, responsible_id::int FROM requests')).rows[0])
+    .toEqual({responsible:name,responsible_id:b.id});
+  await repo.rename(b.id,{name:'Новое имя',roles:ROLE});
+  expect((await db.query('SELECT responsible FROM requests')).rows[0].responsible).toBe('Новое имя');
+  expect(await placement.assign(id,null,'test',null)).toMatchObject({ok:true});
+  expect((await db.query('SELECT responsible,responsible_id FROM requests')).rows[0])
+    .toEqual({responsible:null,responsible_id:null});
 });

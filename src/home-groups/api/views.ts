@@ -832,7 +832,7 @@ export function buildViewsWithPlan(
       finalGroup: finalBrief,
       ownGroup: ownGroupOf(r),
       finalGroupText: bucket === 'done' && !finalBrief ? nonBlank(r.final_group) : null,
-      responsible: nonBlank(r.responsible),
+      responsible: nonBlank(r.responsible), responsibleId: r.responsible_id,
       note: joinParts([r.note, r.extra], ' | '),
       table: tableFieldsOf(r),
       log: logOf(r, finalBrief),
@@ -962,7 +962,7 @@ export function buildViewsWithPlan(
     source: sourceLabel(r.origin, r.source),
     waitingDays: daysSince(validIsoDate(r.date), today),
     callback: r.callback,
-    responsible: nonBlank(r.responsible),
+    responsible: nonBlank(r.responsible), responsibleId: r.responsible_id,
     note: joinParts([r.note, r.extra], ' | '),
     address: streetOf(r).text,
     schedule: scheduleOf(r).text,
@@ -1139,7 +1139,7 @@ export function buildViewsWithPlan(
       chamber: g.chamber,
       contactsHidden: false,
       composition: nonBlank(g.composition),
-      coordinator: nonBlank(g.coordinator),
+      coordinator: nonBlank(g.coordinator), coordinatorId: g.coordinator_id,
       verifiedDaysAgo: p.verifiedDaysAgo,
       openedOn: validIsoDate(g.opened_on),
       comment: nonBlank(g.comment),
@@ -1290,7 +1290,10 @@ export function buildViewsWithPlan(
   // ── справочник: координаторы ──────────────────────────────────────────────
   const coordinatorItems: CoordinatorItem[] = input.coordinators.map((c) => {
     const name = c.name.trim().toLowerCase();
-    const own = planGroups.filter((p) => sourceGroupById.get(p.id)?.coordinator?.trim().toLowerCase() === name);
+    const own = planGroups.filter((p) => {
+      const g = sourceGroupById.get(p.id);
+      return g?.coordinator_id === undefined ? g?.coordinator?.trim().toLowerCase() === name : g.coordinator_id === c.id;
+    });
     return {
       id: c.id,
       name: c.name,

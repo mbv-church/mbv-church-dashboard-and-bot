@@ -1,3 +1,4 @@
+import { assignmentChoices, responsibleKey } from '../responsible';
 import { useId, useState, type ChangeEvent } from 'react';
 import { ru } from '../../../shared/i18n/ru';
 import { Button } from '../../../shared/ui';
@@ -16,16 +17,16 @@ export function AssignSelect({ r, work }: { r: WorkSubject; work: RequestWorkSta
   // Выбранное, пока запрос идёт: без этого список на миг прыгал бы обратно на прежнего координатора.
   const [chosen, setChosen] = useState<string | null>(null);
 
-  const current = r.responsible ?? '';
-  const coordinators = meta.data?.coordinators ?? [];
-  // Бывший координатор или имя из таблицы может отсутствовать в справочнике: показываем его как есть.
-  const extra = current && !coordinators.includes(current) ? [current] : [];
+  const current = responsibleKey(r.responsible, r.responsibleId);
+  const coordinators = assignmentChoices(meta.data);
+  const extra = current && !coordinators.some(c => c.key === current);
   const value = chosen ?? current;
 
   const change = async (e: ChangeEvent<HTMLSelectElement>) => {
     const next = e.target.value;
     setChosen(next);
-    await work.assign(next || null);
+    const option = coordinators.find(c => c.key === next);
+    await work.assign(option?.name ?? null, meta.data?.coordinatorOptions ? option?.id ?? null : undefined);
     // После успеха список уже перечитан, после ошибки возвращаемся к прежнему.
     setChosen(null);
   };
@@ -43,9 +44,10 @@ export function AssignSelect({ r, work }: { r: WorkSubject; work: RequestWorkSta
         onChange={(e) => void change(e)}
       >
         <option value="">{w.assignNobody}</option>
-        {[...extra, ...coordinators].map((name) => (
-          <option key={name} value={name}>
-            {name}
+        {extra && <option value={current} disabled>{r.responsible}{r.responsibleId === null && ' (без привязки)'}</option>}
+        {coordinators.map(c => (
+          <option key={c.key} value={c.key}>
+            {c.label}
           </option>
         ))}
       </select>

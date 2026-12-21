@@ -9,7 +9,7 @@ import { ru } from '../../shared/i18n/ru';
 import { applyFilters, deleteView, EMPTY_TABLE_STATE, loadViews, type SavedView, type TableState } from '../../shared/filters';
 import { useAppNav } from '../../shared/nav';
 import { Button, Popover } from '../../shared/ui';
-import { groupsConfig, myGroupsPreset } from './config';
+import { groupsConfig, personalGroups } from './config';
 import { FilterPanel, filterChipLabel } from './FilterPanel';
 import { mapSession, mapTiming, readMapView, writeMapView, type MapView } from './mapSession';
 import { loadYandexMaps, type YMap, type YMaps, type YPlacemark } from '../../shared/yandexMaps';
@@ -62,8 +62,8 @@ export function GroupsMap({ autoShow = false }: { autoShow?: boolean }) {
   const [views, setViews] = useState<SavedView[]>(() => loadViews(groupsConfig.id));
   const myName = me.data?.person?.name ?? null;
   const filterConfig = useMemo(
-    () => (myName ? { ...groupsConfig, presets: [myGroupsPreset(myName), ...groupsConfig.presets] } : groupsConfig),
-    [myName],
+    () => personalGroups(myName ?? '', me.data?.person?.coordinatorId),
+    [myName, me.data?.person?.coordinatorId],
   );
   const [ymaps, setYmaps] = useState<YMaps | null>(null);
   const [map, setMap] = useState<YMap | null>(null);
@@ -86,11 +86,11 @@ export function GroupsMap({ autoShow = false }: { autoShow?: boolean }) {
 
   const base = useMemo(() => (data ?? []).filter((g) => kindOf(g) !== null && !g.chamber), [data]);
   // Строки те же, что в таблице групп: значит, и поля, и значения в окне «Фильтры» совпадают со справочником.
-  const rows = useMemo(() => base.map(groupsConfig.toRow), [base]);
+  const rows = useMemo(() => base.map(filterConfig.toRow), [base, filterConfig]);
   const visible = useMemo(() => {
-    const keep = new Set(applyFilters(rows, view.filters, groupsConfig.fields).map((r) => r._key));
+    const keep = new Set(applyFilters(rows, view.filters, filterConfig.fields).map((r) => r._key));
     return base.filter((g) => keep.has(String(g.id)) && view.kinds[kindOf(g)!] && !(view.noOnline && isOnline(g)) && (view.noRefer || !g.doNotRefer));
-  }, [base, rows, view.filters, view.kinds, view.noOnline, view.noRefer]);
+  }, [base, rows, filterConfig, view.filters, view.kinds, view.noOnline, view.noRefer]);
   const withCoords = useMemo(() => visible.filter((g) => g.coords !== null), [visible]);
 
   const startLive = useCallback(async (count: boolean, refetch: boolean) => {

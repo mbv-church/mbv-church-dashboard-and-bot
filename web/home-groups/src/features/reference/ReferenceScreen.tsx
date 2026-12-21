@@ -24,7 +24,7 @@ import { Button, Chip, Collapsible, ErrorState, LoadingState, Popover } from '..
 import { CoordinatorCard, GroupCard, PersonCard } from './Cards';
 import { GroupsMap } from './GroupsMap';
 import { displayAge } from '../../shared/AgeRangeField';
-import { coordinatorsConfig, displayVerification, groupsConfig, myGroupsPreset, peopleConfig, type EntityConfig } from './config';
+import { coordinatorsConfig, displayVerification, personalGroups, peopleConfig, type EntityConfig } from './config';
 import { FilterPanel, filterChipLabel } from './FilterPanel';
 import { ReferenceTable } from './ReferenceTable';
 import { useTableState } from './useTableState';
@@ -129,11 +129,8 @@ export function GroupsWorkplace() {
   const coordinator = kinds.includes('coordinator') && !kinds.includes('senior') && !kinds.includes('catalyst');
   // При личном входе первым быстрым отбором — «Мои группы». Координатору он ещё и стоит по умолчанию вместо «Принимает
   // новых» (чипы снимаются): ему по работе нужны все свои группы, включая «Не направлять», а чужие — нет.
-  const config = useMemo(() => {
-    if (!myName) return groupsConfig;
-    const mine = myGroupsPreset(myName);
-    return { ...groupsConfig, presets: [mine, ...groupsConfig.presets], ...(coordinator ? { defaultFilters: mine.filters } : {}) };
-  }, [myName, coordinator]);
+  const config = useMemo(() => personalGroups(myName ?? '', person?.coordinatorId, coordinator),
+    [myName, person?.coordinatorId, coordinator]);
   return (<>
     <EntityView
       key="groups"

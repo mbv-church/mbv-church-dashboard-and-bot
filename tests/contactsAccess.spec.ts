@@ -40,6 +40,37 @@ describe('маска телефона', () => {
   });
 });
 
+describe('права по ID участника команды', () => {
+  const viewer: Viewer = { role: 'admin', person: { coordinatorId: 7, name: 'Анна', teamKinds: ['coordinator'] } };
+
+  test('свои контакты видны после переименования, совпадение ФИО не открывает чужие', () => {
+    const view = requestsView([
+      request({ id: 1, responsible: 'Прежнее имя', responsibleId: 7 }),
+      request({ id: 2, responsible: 'Анна', responsibleId: 8 }),
+      request({ id: 3, responsible: 'Анна', responsibleId: null }),
+    ], [
+      other({ id: 4, responsible: 'Прежнее имя', responsibleId: 7 }),
+      other({ id: 5, responsible: 'Анна', responsibleId: 8 }),
+    ]);
+    const out = requestsFor(view, viewer);
+    expect(out.items.map(r => r.contactsHidden)).toEqual([false, true, true]);
+    expect(out.others.map(r => r.contactsHidden)).toEqual([false, true]);
+    const draft = { requestId: 5, fio: 'Пётр', ownGroup: null, fields: { leader: 'Пётр', phone: '+79110001122' } };
+    expect(draftFor(draft, viewer, view).fields['phone']).toBeUndefined();
+    expect(draftFor({ ...draft, requestId: 4 }, viewer, view).fields['phone']).toBe(draft.fields.phone);
+    expect(requestsFor(view, person('Анна', 'coordinator')).items.every(r => r.contactsHidden)).toBe(true);
+  });
+
+  test('камерная группа не раскрывает адрес однофамильцу или при отсутствии связи', () => {
+    const view = groupsView(
+      group({ id: 1, chamber: true, coordinator: 'Прежнее имя', coordinatorId: 7 }),
+      group({ id: 2, chamber: true, coordinator: 'Анна', coordinatorId: 8 }),
+      group({ id: 3, chamber: true, coordinator: 'Анна', coordinatorId: null }),
+    );
+    expect(groupsFor(view, viewer, requestsView([])).items.map(g => g.address)).toEqual([view.items[0]!.address, null, null]);
+  });
+});
+
 describe('заявки', () => {
   const MINE = request({ id: 1, responsible: 'Галя' });
   const NOBODYS = request({ id: 2, responsible: null });

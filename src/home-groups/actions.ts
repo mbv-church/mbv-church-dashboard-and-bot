@@ -89,7 +89,9 @@ export function createActions(
       if (body['action'] === 'assign') {
         const who = body['responsible'];
         if (who !== undefined && who !== null && typeof who !== 'string') return badBulk('Имя должно быть текстом или null.');
-        run = (id) => placement.assign(id, who ?? null, actor);
+        const cid = body['responsibleId'];
+        if (cid != null && (typeof cid !== 'number' || !Number.isSafeInteger(cid) || cid <= 0)) return badBulk('Проверьте ответственного.');
+        run = (id) => placement.assign(id, who ?? null, actor, cid);
       } else if (body['action'] === 'need-call') {
         if (typeof body['value'] !== 'boolean') return badBulk('Нужно указать, ставить отметку или снимать.');
         const value = body['value'];
@@ -152,7 +154,9 @@ export function createActions(
       if (!isRecord(body) || !('responsible' in body)) return bad('Нужно указать, кому передать заявку.');
       const v = body['responsible'];
       if (v !== null && typeof v !== 'string') return bad('Имя должно быть текстом или null.');
-      return placement.assign(requestId, v, actor);
+      const cid = body['responsibleId'];
+      if (cid != null && (typeof cid !== 'number' || !Number.isSafeInteger(cid) || cid <= 0)) return bad('Проверьте ответственного.');
+      return placement.assign(requestId, v, actor, cid);
     },
 
     async call(requestId, body, actor) {

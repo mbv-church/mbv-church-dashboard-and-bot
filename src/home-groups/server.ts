@@ -889,7 +889,7 @@ export function createHomeGroupsServer(deps: HomeGroupsDeps) {
     if (!role) return null;
     const identity = await deps.auth.identityOf?.(sid);
     // Личный вход, не найденный в «Пользователях», — не общий вход: лишнего ему не показываем.
-    const person = identity ? ((await deps.staff.personOf(identity.login)) ?? { name: identity.login, teamKinds: [] }) : null;
+    const person = identity ? ((await deps.staff.personOf(identity.login)) ?? { coordinatorId: null, name: identity.login, teamKinds: [] }) : null;
     return { role, person };
   }
 

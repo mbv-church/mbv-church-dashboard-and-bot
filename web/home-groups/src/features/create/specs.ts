@@ -1,3 +1,4 @@
+import { assignmentChoices } from '../requests/responsible';
 import type { FormMeta } from '@contracts';
 import { ru } from '../../shared/i18n/ru';
 
@@ -108,7 +109,7 @@ export function requestSpec(meta: FormMeta, now: Date = new Date()): FormSpec {
       ...personFields(meta),
       ...profileFields(),
       { name: 'requestedAt', label: t.requestedAt, kind: 'date' },
-      { name: 'responsible', label: t.responsible, kind: 'select', options: opts(meta.coordinators) },
+      { name: 'responsible', label: t.responsible, kind: 'select', options: assignmentChoices(meta).map(c => ({ value: c.key, label: c.label })) },
       { name: 'source', label: t.source, kind: 'text', wide: true, autoComplete: 'off' },
       // Куда человек уже ходит — только у исполненной заявки: так она сразу попадает в состав группы. У открытой
       // заявки группу выбирает подбор («Утвердить»), и второе поле о том же разошлось бы с ним. Поэтому и
@@ -193,7 +194,7 @@ export function groupSpec(meta: FormMeta): FormSpec {
       hint: ru.create.capacityHint(meta.defaultCapacity),
       autoComplete: 'off',
     },
-    { name: 'coordinator', label: t.coordinator, kind: 'select', options: opts(meta.coordinators) },
+    { name: 'coordinator', label: t.coordinator, kind: 'select', options: assignmentChoices(meta).map(c => ({ value: c.key, label: c.label })) },
     { name: 'training', label: t.training, kind: 'text', autoComplete: 'off' },
     { name: 'feedbackAt', label: t.feedbackAt, kind: 'date' },
     // Района в форме нет: его ставит сервер по адресу (`locate.ts`), а не нашёлся — «Не указан». Метро — внизу и

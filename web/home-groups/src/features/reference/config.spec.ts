@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import type { GroupItem } from '@contracts';
 import { buildGroups } from '../../fixtures/build';
 import { applyFilters, groupRows } from '../../shared/filters';
-import { displayVerification, groupsConfig } from './config';
+import { displayVerification, groupsConfig, personalGroups } from './config';
 
 const base = buildGroups().items[0]!;
 const item = (patch: Partial<GroupItem>): GroupItem => ({ ...base, ...patch });
@@ -41,4 +41,10 @@ describe('таблица групп: несколько дней и катего
     expect(codes(applyFilters(rows, [{ field: 'Возраст', op: 'in', value: '40-55' }], groupsConfig.fields))).toEqual(['ДГ-0001']);
     expect(rows[2]!['Возраст']).toBe('любой');
   });
+});
+
+test('личный отбор групп привязан к ID, даже если имя изменилось или совпадает', () => {
+  const config = personalGroups('Петров', 17, true);
+  const rows = [item({coordinator:'Новое имя',coordinatorId:17}),item({coordinator:'Петров',coordinatorId:18})].map(config.toRow);
+  expect(applyFilters(rows,config.defaultFilters!,config.fields)).toEqual([rows[0]]);
 });

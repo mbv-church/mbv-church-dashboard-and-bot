@@ -128,6 +128,7 @@ export interface Me {
    * «Пользователей». По нему интерфейс сразу показывает свои заявки и предлагает отбор «Мои группы».
    */
   person?: {
+    coordinatorId?: number | null;
     login: string;
     name: string;
     /**
@@ -490,6 +491,7 @@ export interface RequestItem {
    */
   contactsHidden: boolean;
   responsible: string | null;
+  responsibleId?: number | null;
   note: string | null;
   table: RequestTableFields;
   log: LogEntry[];
@@ -834,6 +836,7 @@ export interface RequestEditBody {
 export interface AssignBody {
   /** Имя координатора («в работе у»); null или пустая строка — снять. */
   responsible: string | null;
+  responsibleId?: number | null;
 }
 
 export type CallResult = 'reached' | 'no_answer' | 'later' | 'refused';
@@ -855,6 +858,7 @@ export interface BulkBody {
   action: 'assign' | 'need-call';
   /** Для assign: имя координатора, null или пусто — снять. */
   responsible?: string | null;
+  responsibleId?: number | null;
   /** Для need-call: поставить (true) или снять (false) отметку. */
   value?: boolean;
 }
@@ -868,6 +872,7 @@ export interface BulkOk {
 }
 
 export interface TeamWorkload {
+  responsibleId?: number | null;
   /** Имя координатора из «в работе у»; null — заявки, которые никто не взял. */
   name: string | null;
   open: number;
@@ -1105,6 +1110,7 @@ export interface OtherItem {
    */
   contactsHidden: boolean;
   responsible: string | null;
+  responsibleId?: number | null;
   note: string | null;
   /** Улица и дом, удобное время: те же поля, что у заявки в подбор (форма правки одна). */
   address: string | null;
@@ -1330,6 +1336,7 @@ export interface FormMeta {
   ageGroups: string[];
   /** Имена координаторов для поля «Координатор» / «Ответственный». */
   coordinators: string[];
+  coordinatorOptions?: { id: number; name: string }[];
   /** Справочник ролей команды: форма координатора выбирает роль из него. */
   teamRoles: { id: number; name: string }[];
   /** «Удобные дни» и «Удобное время» в заявке и регистрации: сервер собирает из них фразу «пн, ср вечером». */
@@ -1448,6 +1455,7 @@ export interface GroupItem extends GroupBrief {
   contactsHidden: boolean;
   composition: string | null;
   coordinator: string | null;
+  coordinatorId?: number | null;
   /** Дней с последней обратной связи; null — не было. */
   verifiedDaysAgo: number | null;
   /** Дата открытия («2026-09-01»): от неё первые четыре месяца группа новая. null — неизвестна (старые группы). */

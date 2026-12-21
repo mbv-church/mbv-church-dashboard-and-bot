@@ -1,8 +1,7 @@
 import { useId, useMemo } from 'react';
-import type { RequestItem } from '@contracts';
+import { choices, responsibleLabel, type Responsible } from './responsible';
 import { ru } from '../../shared/i18n/ru';
 import { RESP_ALL, RESP_MINE, RESP_NOBODY } from '../../shared/nav';
-import { responsibleNames } from './model';
 import styles from './Requests.module.css';
 
 /**
@@ -15,17 +14,17 @@ export function ResponsibleSelect({
   mine = false,
   onChange,
 }: {
-  items: readonly Pick<RequestItem, 'responsible'>[];
+  items: readonly Responsible[];
   value: string;
   /** Личный вход: есть пункт «Мои и без ответственного» (и он стоит по умолчанию). */
   mine?: boolean;
   onChange: (who: string) => void;
 }) {
   const id = useId();
-  const names = useMemo(() => responsibleNames(items), [items]);
+  const names = useMemo(() => choices(items), [items]);
   // Имя из старой ссылки, которого в очереди уже нет, оставляем в списке: иначе выбор показывал бы
   // «Все», а список при этом был бы пуст.
-  const extra = value && ![RESP_NOBODY, RESP_MINE, RESP_ALL].includes(value) && !names.includes(value) ? value : null;
+  const extra = value && ![RESP_NOBODY, RESP_MINE, RESP_ALL].includes(value) && !names.some(n => n.key === value) ? value : null;
   return (
     <div className={styles.respBox}>
       <label htmlFor={id} className={styles.respLabel}>
@@ -35,9 +34,10 @@ export function ResponsibleSelect({
         {mine && <option value={RESP_MINE}>{ru.requests.respFilterMine}</option>}
         <option value="">{ru.requests.respFilterAll}</option>
         <option value={RESP_NOBODY}>{ru.requests.respFilterNobody}</option>
-        {[...names, ...(extra ? [extra] : [])].map((n) => (
-          <option key={n} value={n}>
-            {n}
+        {extra && <option value={extra}>{responsibleLabel(extra)}</option>}
+        {names.map((n) => (
+          <option key={n.key} value={n.key}>
+            {n.label}
           </option>
         ))}
       </select>

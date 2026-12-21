@@ -99,8 +99,8 @@ export function useRequestWork(requestId: number) {
     notice,
     clearNotice: () => setNotice(null),
     /** «В работе у»: имя координатора или null — снять. */
-    assign: (name: string | null) => {
-      const body: AssignBody = { responsible: name };
+    assign: (name: string | null, responsibleId?: number | null) => {
+      const body: AssignBody = { responsible: name, responsibleId };
       return run('assign', 'assign', body, name ? w.assignedTo(name) : w.assignedNobody);
     },
     /** Итог звонка; пустой комментарий не отправляем вовсе. */

@@ -346,7 +346,7 @@ export function CoordinatorCard({ c, onClose }: { c: CoordinatorItem; onClose: (
   const groups = useGroups();
   const canChange = useCanChange();
   const nav = useAppNav();
-  const mine = groups.data?.items.filter((g) => g.coordinator === c.name) ?? [];
+  const mine = groups.data?.items.filter((g) => g.coordinatorId === undefined ? g.coordinator === c.name : g.coordinatorId === c.id) ?? [];
   // Участник команды — человек из «Людей»: имя и телефон оттуда, а переход ведёт в его карточку.
   const personKey = c.personKey;
   const rows: KvRow[] = [

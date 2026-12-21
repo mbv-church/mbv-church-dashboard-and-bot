@@ -36,6 +36,7 @@ export interface GroupInput extends HomeGroupInput {
   day?: string | null;
   time?: string | null;
   coordinator?: string | null;
+  coordinatorId?: number;
   coLeader?: string | null;
   coLeaderPhone?: string | null;
   feedbackAt?: string | null;
@@ -79,6 +80,7 @@ export interface GroupRow {
   time: string | null;
   people: number | null;
   coordinator: string | null;
+  coordinator_id?: number | null;
   co_leader: string | null;
   co_leader_phone: string | null;
   feedback_at: string | null;
@@ -132,6 +134,7 @@ export interface DashboardGroup {
   time: string | null;
   people: number | null;
   coordinator: string | null;
+  coordinator_id?: number | null;
   co_leader: string | null;
   co_leader_phone: string | null;
   feedback_at: string | null;
@@ -199,8 +202,8 @@ export class GroupsRepo {
   ): Promise<GroupRow> {
     const { rows } = await this.db.query<GroupRow>(
       `WITH ins AS (
-         INSERT INTO groups (${COLUMNS})
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,group_direction_id($18),$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31)
+         INSERT INTO groups (${COLUMNS},coordinator_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,group_direction_id($18),$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32)
          RETURNING *
        ) ${withDirection('ins')}`,
       [
@@ -236,6 +239,7 @@ export class GroupsRepo {
         input.capacity ?? null,
         input.campaignOnly ?? false,
         input.chamber ?? false,
+        input.coordinatorId ?? null,
       ],
     );
     const row = rows[0]!;
@@ -257,7 +261,8 @@ export class GroupsRepo {
          UPDATE groups SET
            no = $2, leader = $3, open_to_new = $4, phone = $5, phones = $6, age = $7,
            district = $8, metro = $9, address = $10, composition = $11, day = $12,
-           "time" = $13, people = $14, coordinator = $15, feedback_at = $16, comment = $17,
+           "time" = $13, people = $14, coordinator_id = coalesce($37::bigint, coordinator_id),
+           coordinator = coalesce((SELECT name FROM coordinators WHERE id = $37 AND archived_at IS NULL), $15), feedback_at = $16, comment = $17,
            training = $18, direction_id = group_direction_id($19), status = $20, checked = $21, campaign_registered = $22,
            co_leader = $23, co_leader_phone = $24,
            do_not_refer = COALESCE($25, do_not_refer),
@@ -306,6 +311,7 @@ export class GroupsRepo {
         input.chamber ?? null,
         ...refParams(input.leaderRef),
         ...refParams(input.coLeaderRef),
+        input.coordinatorId ?? null,
       ],
     );
     const row = rows[0];
@@ -548,7 +554,7 @@ export class GroupsRepo {
       day: r.day,
       time: r.time,
       people: r.people,
-      coordinator: r.coordinator,
+      coordinator: r.coordinator, coordinator_id: idOrNull(r.coordinator_id),
       co_leader: r.linked_co_leader ?? r.co_leader,
       co_leader_phone: r.co_leader_phone,
       feedback_at: r.feedback_at,

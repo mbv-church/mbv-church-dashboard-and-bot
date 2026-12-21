@@ -175,6 +175,20 @@ export const myGroupsPreset = (name: string): Preset => ({
   ],
 });
 
+export function personalGroups(name: string, id?: number | null, byDefault = false): EntityConfig<GroupItem> {
+  if (!name || id === null) return groupsConfig;
+  const mine = myGroupsPreset(name);
+  const config = { ...groupsConfig, presets: [mine, ...groupsConfig.presets] };
+  if (id !== undefined) {
+    const field = 'Я координатор';
+    mine.filters = [...mine.filters.slice(0, 2), {field, op:'eq', value: yesNo(true)}];
+    config.fields = [...groupsConfig.fields, f(field)];
+    config.toRow = g => ({...groupsConfig.toRow(g), [field]:yesNo(g.coordinatorId === id)});
+  }
+  if (byDefault) config.defaultFilters = mine.filters;
+  return config;
+}
+
 export const peopleConfig: EntityConfig<PersonItem> = {
   id: 'people',
   label: ru.reference.people,

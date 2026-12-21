@@ -1,3 +1,4 @@
+import { assignmentChoices } from '../requests/responsible';
 import type { CoordinatorItem, FormMeta, GroupItem } from '@contracts';
 import { formatPhone } from '../../entities/format';
 import { ru } from '../../shared/i18n/ru';
@@ -125,6 +126,9 @@ function personHint(key: string | null, phone: string | null): string {
 }
 
 function groupEditFields(g: GroupItem, meta: FormMeta): EditSpec {
+  const team = assignmentChoices(meta);
+  const current = team.find(c => g.coordinatorId != null && c.id === g.coordinatorId)?.key ?? g.coordinator ?? '';
+  const names = Object.fromEntries(team.map(c => [c.key,c.label]));
   const t = m.group.fields;
   const keep = m.group.keepHint;
   return {
@@ -190,7 +194,7 @@ function groupEditFields(g: GroupItem, meta: FormMeta): EditSpec {
       { name: 'composition', label: t.composition, kind: 'multi', wide: true, options: optionsWithPicked(meta.compositions, g.composition ?? '') },
       // Несмежные старые значения не меняем, пока координатор сам не выберет границы.
       { name: 'age', label: t.age, kind: 'ageRange', wide: true },
-      { name: 'coordinator', label: t.coordinator, kind: 'select', options: withCurrent(meta.coordinators, g.coordinator) },
+      { name: 'coordinator', label: t.coordinator, kind: 'select', options: withCurrent(team.map(c => c.key), current), labels: names },
       { name: 'feedbackAt', label: t.feedbackAt, kind: 'date', hint: `${feedbackNow(g.verifiedDaysAgo)} ${keep}` },
       { name: 'openedOn', label: t.openedOn, kind: 'date', hint: m.group.openedOnHint },
       { name: 'training', label: t.training, kind: 'text' },
@@ -229,7 +233,7 @@ function groupEditFields(g: GroupItem, meta: FormMeta): EditSpec {
       checked: g.checked ? '1' : '',
       campaignRegistered: g.campaignRegistered ? '1' : '',
       campaignOnly: g.campaignOnly ? '1' : '',
-      coordinator: g.coordinator ?? '',
+      coordinator: current,
       leaderKey: g.leaderKey ?? '',
       coLeaderKey: g.coLeaderKey ?? '',
       address: g.address ?? '',

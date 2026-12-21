@@ -1,3 +1,4 @@
+import { responsibleKey } from './responsible';
 import { isLeadView, type RequestsView } from '../../entities/others';
 import { useMe } from '../../shared/api/queries';
 import { RESP_ALL, RESP_MINE, useAppNav } from '../../shared/nav';
@@ -10,7 +11,7 @@ import { RESP_ALL, RESP_MINE, useAppNav } from '../../shared/nav';
 export function useResponsible(view: RequestsView): { value: string; myName: string | null; set: (who: string) => void } {
   const nav = useAppNav();
   const person = useMe().data?.person;
-  const myName = person?.name ?? null;
+  const myName = person && person.coordinatorId !== null ? responsibleKey(person.name, person.coordinatorId) : null;
   const kinds = person?.teamKinds ?? [];
   // Ролей бывает несколько: распределитель и координатор сразу получает умолчание каждой роли в её списке. Старшие и
   // катализатор смотрят за всеми, поэтому их роль снимает умолчания остальных.
