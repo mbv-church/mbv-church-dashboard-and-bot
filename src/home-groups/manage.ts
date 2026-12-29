@@ -236,7 +236,7 @@ export function createManager(deps: {
       const addressChanged = given.has('address') && (input.address ?? '') !== (current.address ?? '');
       const auto = addressChanged || districtCleared ? await autoPlace(deps.locate, input.address, input.district) : {};
       const selection = (body as { closure?: unknown }).closure;
-      if (input.status === 'Закрыта' && current.status !== 'Закрыта') {
+      if (given.get('status')?.trim() === 'Закрыта' && current.status !== 'Закрыта') {
         if (!deps.db) return fail('bad_request', 'Нельзя проверить состав группы.');
         return closeGroup(deps.db, id, actor, selection, async client =>
           Boolean(await deps.groups.update(id, { ...input, ...auto }, client)));

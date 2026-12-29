@@ -484,7 +484,7 @@ test('закрытие группы завершает только её сос�
   const { rows: people } = await db.query("INSERT INTO persons(full_name) VALUES ('А'), ('Б'), ('В') RETURNING id");
   const [a, b, c] = people.map(p => p.id);
   await db.query('INSERT INTO group_members(group_id,person_id) VALUES ($1,$2),($1,$3),($1,$4),($5,$2)', [id,a,b,c,other]);
-  await db.query("INSERT INTO requests(person_id,type,status,origin,responsible) VALUES ($1,'join_group','В работе','ui','Игорь')", [b]);
+  await db.query("INSERT INTO requests(person_id,fio,type,status,origin,responsible) VALUES ($1,'Б','join_group','В работе','ui','Игорь')", [b]);
   const { rows } = await db.query('SELECT * FROM current_group_members WHERE group_id=$1 ORDER BY person_id', [id]);
   const closure = rows.map(m => ({ key: m.person_key, version: m.membership_key, match: m.person_id !== c }));
   const fields = { status: 'Закрыта' };
