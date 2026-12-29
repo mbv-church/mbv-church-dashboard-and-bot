@@ -123,6 +123,10 @@ test('повторная анкета MAX сохраняет ответ отде
   expect((await db.query('SELECT name FROM coordinators WHERE id=$1',[coord])).rows[0].name).toBe(fio);
   expect((await db.query('SELECT profession,transport FROM users WHERE id=$1',[user])).rows[0])
     .toEqual({profession:null,transport:null});
+  const retry = new URL(await webLink(db,origin,user,'join','+79001112233')).hash.slice(1);
+  expect(await submit(retry,'join',data,false)).toBe(200);
+  expect((await db.query('SELECT previous_questionnaire FROM request_repeats ORDER BY id DESC LIMIT 1')).rows[0]
+    .previous_questionnaire.fields.job).toEqual(['Тест']);
   const all = await repo.forDashboard();
   expect(all.find(r=>r.id===old.id)?.responsible).toBe(fio);
   expect(all).toHaveLength(1);

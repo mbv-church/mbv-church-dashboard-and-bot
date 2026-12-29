@@ -235,6 +235,10 @@ export class EventRegistrations {
 
   /** До создания заявки проверяем совпадения и связываем её с выбранной карточкой в той же транзакции. */
   async dashboardRequest(input: RequestInput, decision?: IdentityDecision): Promise<number> {
+    return (await this.submitDashboardRequest(input, decision, 'дашборд')).id;
+  }
+
+  async submitDashboardRequest(input: RequestInput, decision: IdentityDecision | undefined, actor: string) {
     return eventTransaction(this.db, async (client) => {
       const requests = new RequestsRepo(client);
       await client.query("SELECT pg_advisory_xact_lock_shared(hashtext('event_program_create'))");
@@ -252,15 +256,28 @@ export class EventRegistrations {
         address: input.street ?? undefined, schedule: input.schedule ?? undefined,
         hobby: input.hobby ?? undefined, profession: input.profession ?? undefined, family: input.family ?? undefined,
       }, false);
+      const user = owner.kind === 'user' ? owner.id : null;
+      const person = owner.kind === 'person' ? owner.id : null;
+      const registration = campaign ? await ensureRegistration(client, campaign.id, user, person, 'manual') : null;
+      if (input.type === 'join_group' && !['Исполнена','Аннулирована'].includes(input.status)) {
+        const priorId = await reuseJoin(client, { user, person, program: campaign?.id ?? null, actor,
+          source: 'координатор', answers: input });
+        if (priorId) {
+          // Сохраняем внесённые координатором тексты раздельно, включая оба значения при повторе.
+          await client.query(
+            `UPDATE requests SET note=nullif(concat_ws(E'\\n',nullif(note,''),nullif($2,'')),''),
+               extra=nullif(concat_ws(E'\\n',nullif(extra,''),nullif($3,'')),'') WHERE id=$1`,
+            [priorId, input.note, input.extra]);
+          return { id: priorId, repeated: true };
+        }
+      }
       const id = await requests.createFromDashboard(input, owner);
-      if (!campaign) return id;
-      const registration = await ensureRegistration(client, campaign.id,
-        owner.kind === 'user' ? owner.id : null, owner.kind === 'person' ? owner.id : null, 'manual');
+      if (!campaign || !registration) return { id, repeated: false };
       await client.query(
         'UPDATE requests SET event_program_id = $2, event_registration_id = $3 WHERE id = $1',
         [id, campaign.id, registration.id],
       );
-      return id;
+      return { id, repeated: false };
     });
   }
 
