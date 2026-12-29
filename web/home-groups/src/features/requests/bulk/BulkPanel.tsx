@@ -5,6 +5,7 @@ import { ru } from '../../../shared/i18n/ru';
 import { Button, Modal } from '../../../shared/ui';
 import { useFormMeta } from '../../create/useFormMeta';
 import styles from './Bulk.module.css';
+import { CancelDialog } from './CancelDialog';
 import { BULK_LIMIT } from './selection';
 import type { BulkRequest, BulkState } from './useBulk';
 
@@ -57,7 +58,9 @@ export function BulkPanel({ bulk, visibleCount }: { bulk: BulkState; visibleCoun
         </div>
       )}
       {bulk.ids.length > 0 && <BulkBar bulk={bulk} />}
-      {bulk.asked && (
+      {bulk.asked?.kind === 'cancel' ? (
+        <CancelDialog bulk={bulk} rows={bulk.asked.rows} />
+      ) : bulk.asked && (
         <Modal title={question(bulk.asked, bulk.ids.length)} onClose={bulk.cancel}>
           <p className={styles.confirmHint}>{b.confirmHint}</p>
           <div className={styles.dialogFoot}>
@@ -128,6 +131,9 @@ function BulkBar({ bulk }: { bulk: BulkState }) {
         </Button>
         <Button disabled={bulk.running} onClick={() => bulk.ask({ kind: 'need-call', value: false })}>
           {b.clearCall}
+        </Button>
+        <Button disabled={bulk.running || !bulk.canCancel} onClick={bulk.askCancel}>
+          {b.cancel}
         </Button>
         <Button variant="ghost" disabled={bulk.running} onClick={bulk.clear}>
           {b.clearSelection}

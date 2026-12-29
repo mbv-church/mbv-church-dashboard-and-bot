@@ -1,5 +1,5 @@
 import type { RequestItem } from '@contracts';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { App } from '../../../app/App';
@@ -128,6 +128,62 @@ describe('«Заявки»: «Выбрать все видимые»', () => {
     expect(box('Человек 102')).toBeDisabled();
     expect(screen.getByText('Выбрано 100: за один раз больше обработать нельзя.')).toBeInTheDocument();
     expect(screen.queryByText(/выбраны первые/)).toBeNull();
+  });
+});
+
+describe('«Заявки»: массовое аннулирование', () => {
+  test('последний день включён, новые и повторные исключены, подтверждаются только показанные номера и версии', async () => {
+    const user = userEvent.setup();
+    const items = manyRequests(4);
+    items[0]!.cancelPreview = { createdOn: '2026-12-10', returnedOn: null, version: '1:0' };
+    items[1]!.cancelPreview = { createdOn: '2026-12-11', returnedOn: null, version: '2:0' };
+    items[2]!.cancelPreview = { createdOn: '2026-12-01', returnedOn: '2026-12-11', version: '3:0' };
+    items[3]!.cancelPreview = { createdOn: '2026-11-30', returnedOn: null, version: '4:0' };
+    items[3]!.responsible = 'Мария';
+    const { fetchMock, client } = await openList('/?tab=requests', {
+      requests: () => json({ ...buildRequests(), items }), 'requests/bulk': bulkOk(1, 1),
+    });
+    await user.click(screen.getByRole('checkbox', { name: 'Выбрать все видимые' }));
+    await user.click(screen.getByRole('button', { name: 'Аннулировать' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByRole('button', { name: /^Аннулировать/ })).toBeDisabled();
+    await user.selectOptions(dialog.getByRole('combobox'), 'Завершение кампании');
+    await user.type(dialog.getByLabelText('Название кампании без кавычек'), '40 дней молитвы');
+    expect(dialog.getByRole('button', { name: /^Аннулировать/ })).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText(/Последний день кампании/), { target: { value: '2026-12-10' } });
+    expect(dialog.getByText('Заявка закрыта в связи с завершением кампании «40 дней молитвы»')).toBeInTheDocument();
+    expect(dialog.getAllByRole('listitem')).toHaveLength(2);
+    expect(dialog.getByText(/повторно обратились.*1/)).toBeInTheDocument();
+    expect(dialog.getByText(/Мария/)).toBeInTheDocument();
+    expect(posts(fetchMock)).toHaveLength(0);
+    act(() => {
+      const changed = items.map((r) => ({ ...r, cancelPreview: { ...r.cancelPreview!, version: '99:0' } }));
+      client.setQueryData(queryKeys.requests, { ...buildRequests(), items: changed });
+    });
+    await user.click(dialog.getByRole('button', { name: 'Аннулировать 2 заявки' }));
+    expect(await screen.findByText('Аннулировано — 1. Пропущено при проверке — 1.')).toBeInTheDocument();
+    expect(posts(fetchMock).map((p) => p.body)).toEqual([{
+      ids: [1000, 1003], versions: { 1000: '1:0', 1003: '4:0' }, action: 'cancel',
+      reason: 'campaign_ended', campaignName: '40 дней молитвы', through: '2026-12-10',
+    }]);
+    expect(barEl()).toBeNull();
+  });
+
+  test('при выборе «Другое» нужен комментарий, отмена сохраняет выбор и ничего не отправляет', async () => {
+    const user = userEvent.setup();
+    const items = manyRequests(2);
+    const { fetchMock } = await openList('/?tab=requests', { requests: () => json({ ...buildRequests(), items }) });
+    await user.click(screen.getByRole('checkbox', { name: 'Выбрать все видимые' }));
+    await user.click(screen.getByRole('button', { name: 'Аннулировать' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.selectOptions(dialog.getByRole('combobox'), 'Другое');
+    const ok = dialog.getByRole('button', { name: 'Аннулировать 2 заявки' });
+    expect(ok).toBeDisabled();
+    await user.type(dialog.getByRole('textbox'), 'Иная причина');
+    expect(ok).toBeEnabled();
+    await user.click(dialog.getByRole('button', { name: 'Отмена' }));
+    expect(posts(fetchMock)).toHaveLength(0);
+    expect(barEl()).not.toBeNull();
   });
 });
 

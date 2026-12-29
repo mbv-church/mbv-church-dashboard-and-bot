@@ -782,7 +782,7 @@ export function createHomeGroupsServer(deps: HomeGroupsDeps) {
     sendJson(res, 200, outcome);
   }
 
-  /** Сразу несколько заявок: передать координатору или поставить отметку «нужен звонок». */
+  /** Сразу несколько заявок: передача, отметка «нужен звонок», аннулирование. */
   async function handleBulk(req: IncomingMessage, res: ServerResponse, sid: string | undefined): Promise<void> {
     const call = await readAuthedJson(req, res, sid);
     if (!call) return;

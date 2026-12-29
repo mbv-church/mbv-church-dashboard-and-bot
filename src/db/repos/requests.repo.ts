@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg';
 import type { MdgStatus, RequestType } from '../../core/fsm.js';
 import type { PlatformName } from '../../core/platform.js';
+import { CANCEL_PREVIEW_SQL, type CancelPreview } from './cancelPreview.js';
 import { logger } from '../../logger.js';
 
 /**
@@ -70,6 +71,7 @@ const WITH_USER = `
 
 /** Заявка в том виде, в каком её ждёт дашборд: имена полей как в листе ЗАЯВКИ. */
 export interface DashboardRequest {
+  cancel_preview?: CancelPreview | null;
   transport?: 'walk' | 'transit' | 'car' | null;
   profile_review?: boolean;
   survey_fields?: { label: string; value: string }[] | null;
@@ -362,6 +364,8 @@ export class RequestsRepo {
               ${PERSON('full_name', 'full_name', 'r.fio')} AS fio,
               r.responsible, r.responsible_id::int AS responsible_id, r.status,
               coalesce(r.requested_at, r.created_at::date) AS date,
+              CASE WHEN r.type = 'join_group' AND r.status NOT IN ('Аннулирована', 'Исполнена')
+                   THEN ${CANCEL_PREVIEW_SQL} END AS cancel_preview,
               ${PERSON('phone', 'phone', 'r.phone')} AS phone,
               CASE WHEN u.id IS NOT NULL THEN array_remove(ARRAY[u.phone], NULL)
                    WHEN p.id IS NOT NULL THEN array_remove(ARRAY[p.phone], NULL)

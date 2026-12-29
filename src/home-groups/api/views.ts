@@ -153,6 +153,7 @@ const REJECT_REASON_TEXT: Record<string, string> = {
 };
 
 const CANCEL_TEXT: Record<string, string> = {
+  campaign_ended: 'кампания завершена',
   declined: 'отказались', no_answer: 'не отвечают', duplicate: 'дубль заявки', self_found: 'нашли группу сами', other: 'другое',
 };
 
@@ -799,6 +800,7 @@ export function buildViewsWithPlan(
     const finalBrief = bucket === 'done' && r.group_id !== null ? brief(r.group_id) : null;
     requestItems.push({
       id: r.id,
+      ...(r.cancel_preview ? { cancelPreview: r.cancel_preview } : {}),
       ...(r.event_program_deleted ? { eventProgramDeleted: true } : {}),
       ...(r.replaced_by_request_id ? { replacedByRequestId: r.replaced_by_request_id } : {}),
       // Родственники человека заявки — из «Людей» ниже (миграция 071), когда собраны все люди.

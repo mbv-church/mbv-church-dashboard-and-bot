@@ -96,6 +96,23 @@ export function createActions(
         if (typeof body['value'] !== 'boolean') return badBulk('Нужно указать, ставить отметку или снимать.');
         const value = body['value'];
         run = (id) => placement.setNeedCall(id, value, actor);
+      } else if (body['action'] === 'cancel') {
+        const versions = body['versions'];
+        if (!isRecord(versions) || unique.some((id) => typeof versions[id] !== 'string' || !versions[id])) {
+          return badBulk('Обновите список заявок и проверьте выбор.');
+        }
+        const reason = body['reason'];
+        if (reason === 'campaign_ended') {
+          const name = body['campaignName'];
+          const through = body['through'];
+          if (typeof name !== 'string' || typeof through !== 'string') return badBulk('Укажите название и последний день кампании.');
+          run = (id) => placement.closeRequest(id, 'cancel', reason, name, actor, { version: versions[id] as string, through });
+        } else {
+          if (typeof reason !== 'string' || !Object.hasOwn(CANCEL_REASONS, reason)) return badBulk('Выберите причину.');
+          const comment = body['comment'];
+          if (comment != null && typeof comment !== 'string') return badBulk('Комментарий должен быть текстом.');
+          run = (id) => placement.closeRequest(id, 'cancel', reason as CancelReason, comment ?? null, actor, { version: versions[id] as string });
+        }
       } else {
         return badBulk('Неизвестное действие.');
       }

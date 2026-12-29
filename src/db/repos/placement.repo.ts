@@ -1,3 +1,4 @@
+import { CANCEL_PREVIEW_SQL, type CancelPreview } from './cancelPreview.js';
 import { parseTransport, TRANSPORT_ERROR } from '../../core/transport.js';
 import type { Pool, PoolClient } from 'pg';
 import { groupCode } from '../../core/groups.js';
@@ -60,6 +61,7 @@ export const CANCEL_REASONS = {
   other: 'Другое',
 } as const;
 export type CancelReason = keyof typeof CANCEL_REASONS;
+type CancelGuard = { version: string; through?: string };
 
 export type ActionFailure = 'bad_request' | 'not_found' | 'already_closed' | 'group_unavailable' | 'group_full' | 'no_responsible' | 'conflict';
 export type ActionOutcome = { ok: true } | { ok: false; error: ActionFailure; message: string };
@@ -420,14 +422,20 @@ export class PlacementRepo {
    * человек в подбор больше не идёт.
    */
   async closeRequest(
-    requestId: number, outcome: 'done' | 'cancel', reason: CancelReason | null, comment: string | null, actor: string,
+    requestId: number, outcome: 'done' | 'cancel', reason: CancelReason | 'campaign_ended' | null, comment: string | null,
+    actor: string, guard?: CancelGuard,
   ): Promise<ActionOutcome> {
     if (outcome !== 'done' && outcome !== 'cancel') return fail('bad_request', 'Неизвестный исход.');
     const note = (comment ?? '').trim() || null;
     if ((note ?? '').length > 500) return fail('bad_request', 'Комментарий слишком длинный (до 500 знаков).');
     let cancelText: string | null = null;
-    if (outcome === 'cancel') {
-      if (reason === null || !Object.hasOwn(CANCEL_REASONS, reason)) return fail('bad_request', 'Выберите причину.');
+    if (outcome === 'cancel' && reason === 'campaign_ended') {
+      if (!guard?.through || !isIsoDate(guard.through) || guard.through.startsWith('0000') || !note || note.length > 160) {
+        return fail('bad_request', 'Укажите название и последний день кампании.');
+      }
+      cancelText = `Заявка закрыта в связи с завершением кампании «${note}»`;
+    } else if (outcome === 'cancel') {
+      if (reason === null || reason === 'campaign_ended' || !Object.hasOwn(CANCEL_REASONS, reason)) return fail('bad_request', 'Выберите причину.');
       if (reason === 'other' && !note) return fail('bad_request', 'Для причины «Другое» нужен комментарий.');
       cancelText = reason === 'other' ? `${CANCEL_REASONS[reason]}: ${note}` : CANCEL_REASONS[reason];
     }
@@ -435,6 +443,18 @@ export class PlacementRepo {
     return this.tx(async (c) => {
       const state = await this.lockOpenRequest(c, requestId);
       if (PlacementRepo.isFailure(state)) return state;
+      if (guard) {
+        // Сначала получили FOR UPDATE. Теперь читаем актуальную версию и журнал, даже если ждали чужой транзакции.
+        const { rows } = await c.query<{ preview: CancelPreview }>(
+          `SELECT ${CANCEL_PREVIEW_SQL} AS preview FROM requests r WHERE r.id = $1 AND r.type = 'join_group'`,
+          [requestId],
+        );
+        const preview = rows[0]?.preview;
+        if (!preview || preview.version !== guard.version
+          || (guard.through && (preview.createdOn > guard.through || (preview.returnedOn && preview.returnedOn > guard.through)))) {
+          return fail('conflict', 'Заявка изменилась или не подходит под условия аннулирования.');
+        }
+      }
       await c.query(
         `UPDATE requests SET status = $2, cancel_reason = $3, callback = false, handled_by = $4, handled_at = now(),
                 origin = CASE WHEN origin = 'таблица' THEN 'ui' ELSE origin END
@@ -447,7 +467,9 @@ export class PlacementRepo {
         [requestId, actor],
       );
       await this.audit(c, actor, 'request.close', requestId,
-        { status: state.status, callback: state.callback }, outcome === 'cancel' ? { outcome, status, reason } : { outcome, status }, note);
+        { status: state.status, callback: state.callback }, outcome === 'cancel'
+          ? { outcome, status, reason, ...(guard?.through ? { through: guard.through } : {}) }
+          : { outcome, status }, note);
       return { ok: true } as const;
     });
   }
