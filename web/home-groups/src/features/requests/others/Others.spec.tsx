@@ -303,7 +303,7 @@ describe('«Другие обращения»: карточка', () => {
   test('клик по строке открывает карточку и пишет req в адрес', async () => {
     const user = userEvent.setup();
     await openOthers();
-    await user.click(within(listEl()).getByRole('button', { name: 'Игорь Седов' }));
+    await user.click(within(listEl()).getByRole('button', { name: 'Игорь Седов' }).closest('li')!);
     expect(currentSearch().get('req')).toBe('201');
     expect(await screen.findByRole('dialog', { name: 'Карточка обращения: Игорь Седов' })).toBeInTheDocument();
   });

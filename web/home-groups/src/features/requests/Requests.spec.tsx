@@ -125,15 +125,13 @@ describe('«Заявки»: экран', () => {
     expect(within(row).getByRole('img', { name: /Район: есть · Возраст: есть · День и время: нет · Улица: нет/ })).toBeInTheDocument();
   });
 
-  test('двойной клик по строке открывает карточку с предложением, причинами, контактами и журналом', async () => {
+  test('один клик по строке открывает карточку с предложением, причинами, контактами и журналом', async () => {
     stubFetchWithFixtures();
     const user = userEvent.setup();
     renderAt(<App />, '/?tab=requests');
     await screen.findByRole('list', { name: 'Список заявок' });
     const row = screen.getByRole('button', { name: 'Мария Соколова' }).closest('li')!;
     await user.click(row);
-    expect(currentSearch().has('req')).toBe(false);
-    await user.dblClick(row);
     expect(currentSearch().get('req')).toBe('1');
     const card = await screen.findByRole('dialog', { name: 'Карточка заявки: Мария Соколова' });
     expect(within(card).getByText('Группа ДГ-0012')).toBeInTheDocument();
