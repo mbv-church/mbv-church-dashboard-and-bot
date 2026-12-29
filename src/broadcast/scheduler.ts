@@ -1,6 +1,6 @@
 import { AdminNotifier } from '../admin/notify.js';
 import type { Deps } from '../deps.js';
-import { dueBroadcast, localDate } from './schedule.js';
+import { dueBroadcast } from './schedule.js';
 import { managedCampaigns } from '../home-groups/events/registrations.js';
 
 const TICK_MS = 30_000;
@@ -18,8 +18,6 @@ export class CampaignScheduler {
   private readonly notifier: AdminNotifier;
   /** Дни, о незагруженном материале которых админов уже предупредили. */
   private readonly warned = new Set<number>();
-  /** Дата последней чистки истории заявок: чистим раз в сутки, а не на каждом тике. */
-  private lastRotation: string | null = null;
 
   constructor(
     private readonly deps: Deps,
@@ -41,29 +39,11 @@ export class CampaignScheduler {
     this.timer = undefined;
   }
 
-  /** Раз в сутки удаляет закрытые заявки старше срока хранения. */
-  private async rotateRequests(): Promise<void> {
-    const today = localDate(this.now(), this.deps.schedule.timezone);
-    if (this.lastRotation === today) return;
-    this.lastRotation = today;
-
-    const removed = await this.deps.requests.deleteOldClosed(this.deps.requestsRetentionDays);
-    if (removed > 0) {
-      this.deps.logger.info(
-        { removed, retentionDays: this.deps.requestsRetentionDays },
-        'история заявок почищена по сроку хранения',
-      );
-    }
-  }
-
   async tick(): Promise<void> {
     // Рассылка может идти дольше тика, второй заход в это время не нужен.
     if (this.running) return;
     this.running = true;
     try {
-      // Ротация истории идёт независимо от кампании: и до её старта, и после конца.
-      await this.rotateRequests();
-
       if (await managedCampaigns(this.deps.db)) return;
       const day = dueBroadcast(this.now(), this.deps.schedule);
       if (day === null) return;

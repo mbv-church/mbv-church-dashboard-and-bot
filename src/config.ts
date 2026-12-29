@@ -51,8 +51,6 @@ const schema = z.object({
   /** Сколько сообщений в секунду отправлять в одну платформу. Лимит платформ около 30. */
   BROADCAST_RATE: z.coerce.number().int().positive().max(30).default(20),
   CAMPAIGN_DAYS: z.coerce.number().int().positive().max(365).default(40),
-  /** Сколько дней хранить закрытые заявки. По умолчанию около трёх месяцев. */
-  REQUESTS_RETENTION_DAYS: z.coerce.number().int().positive().max(3650).default(90),
 
   /**
    * Кнопка очистки базы у служителей. Нужна на время тестов.

@@ -451,22 +451,6 @@ export class RequestsRepo {
     return Number(rows[0]?.n ?? 0);
   }
 
-  /**
-   * Ротация истории: удаляем только закрытые заявки старше срока.
-   * Открытые не трогаем ни при каком возрасте — старая открытая заявка это не история,
-   * а человек, которому забыли позвонить, и стирать единственный след обращения нельзя.
-   */
-  async deleteOldClosed(retentionDays: number): Promise<number> {
-    const { rowCount } = await this.db.query(
-      `DELETE FROM requests
-        WHERE status = ANY($2) AND created_at < now() - ($1 || ' days')::interval
-          AND event_program_id IS NULL AND replaced_by_request_id IS NULL
-          AND NOT EXISTS (SELECT 1 FROM requests earlier WHERE earlier.replaced_by_request_id = requests.id)`,
-      [retentionDays, CLOSED_STATUSES],
-    );
-    return rowCount ?? 0;
-  }
-
   async countNew(): Promise<number> {
     const { rows } = await this.db.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM requests WHERE status = 'Новая' AND archived_at IS NULL`,

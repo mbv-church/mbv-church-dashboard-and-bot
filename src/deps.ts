@@ -26,8 +26,6 @@ export interface DepsInput {
   broadcastRate: number;
   /** Разрешена ли служителям кнопка очистки базы (только для тестов). */
   allowDbReset?: boolean;
-  /** Сколько дней хранить закрытые заявки. */
-  requestsRetentionDays?: number;
   /** Адрес дашборда: бот отправляет туда служителя за статистикой и заявками. */
   dashboardUrl?: string;
   /** Ссылка на заявку в новом интерфейсе (если он настроен); иначе сообщения ведут в старый дашборд. */
@@ -54,7 +52,6 @@ export interface Deps {
   sender: BroadcastSender;
   maintenance: MaintenanceRepo;
   allowDbReset: boolean;
-  requestsRetentionDays: number;
   dashboardUrl: string;
   requestUrl?: (requestId: number) => string;
   /** Значение из `.env`; действующее смотрите через `extraQuestionsNow`. */
@@ -98,7 +95,6 @@ export function createDeps(input: DepsInput): Deps {
     sender,
     maintenance: new MaintenanceRepo(db),
     allowDbReset: input.allowDbReset ?? false,
-    requestsRetentionDays: input.requestsRetentionDays ?? 90,
     // Домена пока нет — сайт открывают по IP и порту напрямую.
     dashboardUrl: input.dashboardUrl ?? 'http://5.23.48.25:8090/groups',
     ...(input.requestUrl ? { requestUrl: input.requestUrl } : {}),

@@ -69,7 +69,6 @@ async function main(): Promise<void> {
     },
     broadcastRate: cfg.BROADCAST_RATE,
     allowDbReset: cfg.ALLOW_DB_RESET,
-    requestsRetentionDays: cfg.REQUESTS_RETENTION_DAYS,
     dashboardUrl: dashboardLink(cfg.HG_PUBLIC_URL, cfg.DASHBOARD_URL),
     ...(requestLinkBuilder(cfg.HG_PUBLIC_URL) ? { requestUrl: requestLinkBuilder(cfg.HG_PUBLIC_URL)! } : {}),
     extraQuestions: cfg.EXTRA_QUESTIONS,
