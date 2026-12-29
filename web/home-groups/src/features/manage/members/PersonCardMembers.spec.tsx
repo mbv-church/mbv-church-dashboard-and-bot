@@ -17,6 +17,20 @@ async function personCard(key: string) {
 }
 
 describe('карточка человека: группы', () => {
+  test('показывает причину выхода, не подставляет дату начала вместо неизвестной', async () => {
+    stubFetchWithFixtures({
+      people: () => {
+        const view = buildPeople();
+        return json({ ...view, items: view.items.map((p) => p.key === 'u1' ? {
+          ...p, participationHistory: [{ code: 'ДГ-0101', joinedOn: null, endedOn: '2026-12-11', reason: 'Закрытие группы' }],
+        } : p) });
+      },
+    });
+    const card = await personCard('u1');
+    expect(within(card).getByRole('heading', { name: 'История участия' })).toBeInTheDocument();
+    expect(within(card).getByText(/Закрытие группы/)).toHaveTextContent('ДГ-0101 · до');
+  });
+
   test('«Группы»: где участник, каждый код — кнопка, которая открывает группу', async () => {
     stubFetchWithFixtures();
     const user = userEvent.setup();

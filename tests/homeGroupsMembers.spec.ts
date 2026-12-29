@@ -213,9 +213,9 @@ describe('справочник людей и составы в представ�
     const views = await svcc.views();
     expect(views.groups.items.find((x) => x.id === g)!.members.map((m) => [m.kind, m.personKey])).toEqual([['placed', `u${u}`]]);
     expect(views.people.items.find((p) => p.key === `u${u}`)!.groups).toEqual([`ДГ-${String(g).padStart(4, '0')}`]);
-    // Вернули заявку в работу — человек из состава ушёл сам.
+    // Вернули заявку в работу — человек остаётся в группе до явного выхода.
     await svcc.placement.reopen(r, 'boss');
-    expect((await svcc.views()).groups.items.find((x) => x.id === g)!.members).toEqual([]);
+    expect((await svcc.views()).groups.items.find((x) => x.id === g)!.members).toMatchObject([{ kind: 'placed', id: r, personKey: `u${u}` }]);
   });
 
   test('утверждение существующего участника сохраняет ручную запись и добавляет к ней заявку', async () => {
@@ -235,6 +235,6 @@ describe('справочник людей и составы в представ�
     expect(await svcc.placement.reopen(request!.id, 'boss')).toEqual({ ok: true });
     const afterReopen = await members();
     expect(afterReopen).toMatchObject([manualRow]);
-    expect(afterReopen[0]).not.toHaveProperty('placement');
+    expect(afterReopen[0]).toMatchObject({ placement: { requestId: request!.id } });
   });
 });

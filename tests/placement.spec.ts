@@ -358,17 +358,17 @@ describe('счётчик участников: утверждённые посл
     expect((await repo.placedSinceFeedback()).get(g)).toBe(2);
   });
 
-  test('заявка, которую потом вернули в работу или перенесли в другую группу, не считается', async () => {
+  test('правка заявки не удаляет активное участие, а вторую группу без утверждения в журнале не прибавляем', async () => {
     const g1 = await group();
     const g2 = await group({ leader: 'Пётр' });
     const r = await approvedAt(g1, '2026-10-08T10:00:00Z');
     await db.query(`UPDATE requests SET group_id = $2 WHERE id = $1`, [r, g2]);
-    expect((await repo.placedSinceFeedback()).get(g1)).toBeUndefined();
+    expect((await repo.placedSinceFeedback()).get(g1)).toBe(1);
     expect((await repo.placedSinceFeedback()).get(g2)).toBeUndefined();
 
     const r2 = await approvedAt(g1, '2026-10-08T11:00:00Z');
     await db.query(`UPDATE requests SET status = 'В работе' WHERE id = $1`, [r2]);
-    expect((await repo.placedSinceFeedback()).get(g1)).toBeUndefined();
+    expect((await repo.placedSinceFeedback()).get(g1)).toBe(2);
   });
 
   test('утверждения, сделанные не сервисом (заявки из таблицы), в счётчик не попадают', async () => {

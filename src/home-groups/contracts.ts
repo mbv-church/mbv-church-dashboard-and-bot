@@ -425,11 +425,21 @@ export interface RequestTableFields {
   attendance: string | null;
 }
 
+export interface ActiveParticipation {
+  groupId: number;
+  code: string;
+  leader: string;
+  membershipKey: string;
+  since: string | null;
+}
+
 export interface RequestItem {
   /** Снимок открытой заявки на подбор. Даты создания и последнего возврата по Москве. */
   cancelPreview?: { createdOn: string; returnedOn: string | null; version: string };
   /** Сколько раз человек обратился за подбором к моменту этой заявки. */
   appealNumber?: number;
+  /** Участия для выбора при переводе. Не содержит ролей ведущих и соведущих. */
+  participations?: ActiveParticipation[];
   eventProgramDeleted?: boolean;
   replacedByRequestId?: number;
   /** Метка «Странный человек» (на человеке заявки); null — нет. */
@@ -1394,6 +1404,7 @@ export interface HealthItem {
  * правится заявкой), «вручную» — внесён служителем как уже ходящий в группу (правится и убирается здесь).
  */
 export interface GroupMember {
+  membershipKey?: string;
   /** Метка «Странный человек»; null — нет. */
   strange: StrangeMark | null;
   kind: 'placed' | 'manual';
@@ -1559,6 +1570,7 @@ export interface RelativeDeleteBody {
 }
 
 export interface PersonItem {
+  participationHistory?: { code: string; joinedOn: string | null; endedOn: string; reason: string | null }[];
   /** Метка «Странный человек»; null — нет. */
   strange: StrangeMark | null;
   /** Пол: из ФИО, от модели или поставленный служителем; пустой подсвечивается. */

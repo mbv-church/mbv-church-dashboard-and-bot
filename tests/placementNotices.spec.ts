@@ -231,6 +231,7 @@ describe('«Группа не подходит» возвращает заявк
     expect(await notices.answer(toPerson, person, 'not_fit')).toEqual({ requestId: r, reopened: true });
     expect(await req(r)).toMatchObject({ status: 'В работе', group_id: null, final_group: null, callback: true, responsible: 'Анна' });
     expect((await placement.rejectedGroups()).get(r)).toContain(g);
+    expect((await db.query('SELECT 1 FROM current_group_members WHERE group_id=$1 AND user_id=$2', [g,person])).rowCount).toBe(0);
     const reopen = (await db.query(`SELECT actor, note FROM audit_log WHERE action = 'request.reopen' AND entity_id = $1`, [r])).rows;
     expect(reopen).toEqual([{ actor: 'бот', note: 'человек нажал «Группа не подходит» в MAX' }]);
   });

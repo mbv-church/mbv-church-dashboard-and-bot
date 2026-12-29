@@ -28,6 +28,26 @@ export interface MemberRow {
   note: string | null;
 }
 
+export interface CurrentParticipation extends MemberRow {
+  membershipKey: string;
+  manualId: number | null;
+  placementRequestId: number | null;
+  placedOn: string | null;
+}
+
+export interface PreviousParticipation {
+  group_id: number;
+  personKey: string;
+  joinedOn: string | null;
+  endedOn: string;
+  reason: string | null;
+}
+
+export interface Participations {
+  active: CurrentParticipation[];
+  previous: PreviousParticipation[];
+}
+
 export interface PersonRow {
   id: number;
   full_name: string;
@@ -87,6 +107,31 @@ export class MembersRepo {
     return rows;
   }
 
+  /** Обе формы участия из общего представления. Архив выводим по дате выхода,
+   * объединяя следы одного перевода, записанные в одной транзакции. */
+  async participations(): Promise<Participations> {
+    const active = await this.db.query<CurrentParticipation>(`
+      SELECT coalesce(c.manual_id,c.placement_request_id) id,c.group_id,c.person_key AS "personKey",
+             c.membership_key AS "membershipKey",c.manual_id AS "manualId",
+             c.placement_request_id AS "placementRequestId",c.placed_on AS "placedOn",c.joined_on,m.note,
+             coalesce(u.full_name,p.full_name) full_name,coalesce(u.phone,p.phone) phone
+      FROM current_group_members c LEFT JOIN group_members m ON m.id=c.manual_id
+      LEFT JOIN users u ON u.id=c.user_id LEFT JOIN persons p ON p.id=c.person_id
+      ORDER BY c.joined_on NULLS LAST,c.manual_id,c.placement_request_id`);
+    const previous = await this.db.query<PreviousParticipation>(`
+      WITH ended AS (
+        SELECT group_id,user_id,person_id,joined_on,archived_at ended_at,end_reason
+        FROM group_members WHERE archived_at IS NOT NULL
+        UNION ALL
+        SELECT group_id,user_id,person_id,joined_on,ended_at,end_reason
+        FROM group_placements WHERE ended_at IS NOT NULL
+      )
+      SELECT group_id,coalesce('u'||user_id,'p'||person_id) AS "personKey",min(joined_on) AS "joinedOn",
+             (ended_at AT TIME ZONE 'Europe/Moscow')::date AS "endedOn",end_reason AS reason
+      FROM ended GROUP BY group_id,user_id,person_id,ended_at,end_reason ORDER BY ended_at DESC`);
+    return { active: active.rows, previous: previous.rows };
+  }
+
   async findActive(id: number): Promise<MemberRow | null> {
     const { rows } = await this.db.query<MemberRow>(`${MEMBER_SELECT} AND m.id = $1`, [id]);
     return rows[0] ?? null;
@@ -117,13 +162,12 @@ export class MembersRepo {
     return ((await c.query(sql, [ref.id])).rowCount ?? 0) > 0;
   }
 
-  /** Уже направлен в эту группу через сервис (заявка «Исполнена»): второй раз вручную его вносить не нужно. */
+  /** Не считаем прошлые назначения действующим участием. */
   private async placedIn(c: Pool | import('pg').PoolClient, groupId: number, ref: PersonRef): Promise<boolean> {
     // У карточки заявки тоже бывают (миграция 057): человек из таблицы церкви, направленный через сервис.
-    const where = ref.kind === 'u' ? 'user_id = $2' : ref.kind === 'p' ? 'person_id = $2' : 'id = $2';
     const { rowCount } = await c.query(
-      `SELECT 1 FROM requests WHERE group_id = $1 AND status = 'Исполнена' AND type = 'join_group' AND archived_at IS NULL AND ${where}`,
-      [groupId, ref.id],
+      `SELECT 1 FROM current_group_members WHERE group_id=$1 AND person_key=$2`,
+      [groupId, personKey(ref)],
     );
     return (rowCount ?? 0) > 0;
   }
@@ -202,8 +246,11 @@ export class MembersRepo {
     return (rowCount ?? 0) > 0;
   }
 
-  async archive(id: number): Promise<boolean> {
-    const { rowCount } = await this.db.query('UPDATE group_members SET archived_at = now() WHERE id = $1 AND archived_at IS NULL', [id]);
+  async archive(id: number, actor?: string): Promise<boolean> {
+    const { rowCount } = await this.db.query(
+      "UPDATE group_members SET archived_at=now(), ended_by=$2, end_reason='Убран из состава' WHERE id=$1 AND archived_at IS NULL",
+      [id, actor ?? null],
+    );
     return (rowCount ?? 0) > 0;
   }
 

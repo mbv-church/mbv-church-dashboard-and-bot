@@ -327,6 +327,16 @@ export function PersonCard({ p, onClose, beside = false }: { p: PersonItem; onCl
         <StrangeSection key={p.key} target={{ kind: 'person', key: p.key }} mark={p.strange} />
       </DrawerSection>
       <PersonGroups p={p} />
+      {!!p.participationHistory?.length && (
+        <DrawerSection title="История участия">
+          {p.participationHistory.map((entry, i) => (
+            <p key={i} className={styles.note}>
+              <b>{entry.code}</b> · {entry.joinedOn ? `${formatDateFull(entry.joinedOn)} — ` : 'до '}
+              {formatDateFull(entry.endedOn)}{entry.reason && ` · ${entry.reason}`}
+            </p>
+          ))}
+        </DrawerSection>
+      )}
       <RelativesSection key={`relatives-${p.key}`} p={p} />
       {registrationLinks && (
         <DrawerSection>

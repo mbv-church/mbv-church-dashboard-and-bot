@@ -550,9 +550,9 @@ export class PlacementRepo {
       let changed = 0;
       for (const row of g.rows) {
         if (kind === 'member') {
-          // Утверждённый сервисом в эту группу уже виден в составе сам (по заявке «Исполнена»): второй записи не нужно.
+          // Учитываем только действующие участия, а не прежние решения по заявкам.
           const placed = await c.query(
-            `SELECT 1 FROM requests WHERE group_id = $1 AND user_id = $2 AND type = 'join_group' AND status = 'Исполнена' AND archived_at IS NULL`,
+            `SELECT 1 FROM current_group_members WHERE group_id=$1 AND user_id=$2`,
             [row.id, req.user_id],
           );
           const inserted = (placed.rowCount ?? 0) > 0 ? null : await c.query(
@@ -866,16 +866,15 @@ export class PlacementRepo {
    * Сколько человек сервис утвердил в группу после последней обратной связи ведущего. Ведущий
    * сообщает число участников — оно уже включает тех, кого утвердили до этой даты, — а позже
    * утверждённых в нём ещё нет. Считаем только утверждения сервиса (по журналу) и только те,
-   * что остались в силе: заявку вернули в работу или перенесли в другую группу — не считаем.
+   * что остались в силе. Возврат заявки сам по себе не завершает участие.
    */
   async placedSinceFeedback(timeZone = 'Europe/Moscow'): Promise<Map<number, number>> {
     const { rows } = await this.db.query<{ group_id: number; n: number }>(
-      `SELECT g.id AS group_id, count(DISTINCT r.id)::int AS n
+      `SELECT g.id AS group_id, count(DISTINCT m.person_key)::int AS n
          FROM audit_log a
-         JOIN requests r ON r.id = a.entity_id
          JOIN groups g ON g.id = (a.after->>'group_id')::bigint
+         JOIN current_group_members m ON m.group_id=g.id AND m.placement_request_id=a.entity_id
         WHERE a.action = 'request.approve' AND a.entity_type = 'request'
-          AND r.status = 'Исполнена' AND r.group_id = g.id AND r.archived_at IS NULL
           AND g.archived_at IS NULL
           AND (g.feedback_at IS NULL OR (a.at AT TIME ZONE $1)::date > g.feedback_at)
         GROUP BY g.id`,

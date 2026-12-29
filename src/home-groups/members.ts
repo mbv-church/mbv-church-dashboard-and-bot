@@ -138,7 +138,7 @@ export function createMembers(deps: {
 
     async remove(id: number, actor: string): Promise<Outcome> {
       const current = await deps.members.findActive(id);
-      if (!current || !(await deps.members.archive(id))) return notFound('Человек в составе не найден.');
+      if (!current || !(await deps.members.archive(id, actor))) return notFound('Человек в составе не найден.');
       await deps.audit.write(actor, 'group.member.remove', 'group', current.group_id, { memberId: id });
       return { ok: true };
     },

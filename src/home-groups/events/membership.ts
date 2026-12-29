@@ -14,9 +14,8 @@ export async function campaignGroupMembership(db: Pool, userId: number) {
      SELECT id::int, 'leader' AS role FROM active
        WHERE leader_user_id IN (SELECT id FROM accounts) OR co_leader_user_id IN (SELECT id FROM accounts)
      UNION
-     SELECT g.id::int, 'member' FROM active g JOIN group_members m ON m.group_id=g.id
-       LEFT JOIN requests r ON r.id=m.request_id
-       WHERE m.archived_at IS NULL AND coalesce(m.user_id,r.user_id) IN (SELECT id FROM accounts)
+     SELECT g.id::int, 'member' FROM active g JOIN current_group_members m ON m.group_id=g.id
+       WHERE m.user_id IN (SELECT id FROM accounts)
      ORDER BY role,id`, [userId],
   );
   return rows;

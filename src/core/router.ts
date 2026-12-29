@@ -199,8 +199,8 @@ export class Router {
       const membership = await this.deps.db.query<{ role: 'leader' | 'member' }>(
         `SELECT 'leader' AS role FROM groups WHERE archived_at IS NULL AND status = 'Функционирует'
            AND (leader_user_id = $1 OR co_leader_user_id = $1)
-         UNION ALL SELECT 'member' FROM group_members m JOIN groups g ON g.id = m.group_id
-           WHERE m.user_id = $1 AND m.archived_at IS NULL AND g.archived_at IS NULL AND g.status = 'Функционирует' LIMIT 1`, [profileId],
+         UNION ALL SELECT 'member' FROM current_group_members m JOIN groups g ON g.id = m.group_id
+           WHERE m.user_id = $1 AND g.archived_at IS NULL AND g.status = 'Функционирует' LIMIT 1`, [profileId],
       );
       const draft = { ...previous, mdgStatus: membership.rows[0]?.role ?? previous.mdgStatus, eventProgramId: open.id };
       const next = !draft.consent ? askConsent() : draft.fio && draft.phone && draft.church && (profile.complete || recent)
