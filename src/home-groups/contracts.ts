@@ -1291,7 +1291,21 @@ export interface ActionOk {
  * 403 `forbidden` (нужен вход super_mbv_admin); 409 `conflict` (такой логин или почта уже есть), 409 `already_closed` (заявку уже закрыли), `group_unavailable` (группа в архиве, закрыта или
  * «Не направлять»), `group_full` (мест нет; повторить с `force: true`).
  */
+export interface IdentityReview {
+  version: string;
+  candidates: Array<{
+    ref: string;
+    fio: string;
+    phone: string | null;
+    age: string | null;
+    place: string | null;
+    phoneMatch: boolean;
+    nameMatch: boolean;
+  }>;
+}
+
 export interface ActionError {
+  identityReview?: IdentityReview;
   /** no_responsible — «Утвердить» без «В работе у»: сначала выбирают ответственного. */
   error: 'bad_request' | 'not_found' | 'already_closed' | 'group_unavailable' | 'group_full' | 'no_responsible' | 'forbidden' | 'conflict' | 'unavailable';
   message: string;

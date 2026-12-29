@@ -626,9 +626,9 @@ export function createHomeGroupsServer(deps: HomeGroupsDeps) {
   async function handleCreate(req: IncomingMessage, res: ServerResponse, what: string, sid: string | undefined): Promise<void> {
     const call = await readAuthedJson(req, res, sid);
     if (!call) return;
-    if (what === 'people' && (await deps.auth.roleOf(sid)) === 'registration') {
+    if (what === 'people' && call.role === 'registration') {
       const form = fieldsToForm(call.body);
-      if (typeof form === 'string' || form.get('mdgStatus') !== 'join' || form.get('knownGroup')?.trim()) {
+      if (typeof form === 'string' || form.get('mdgStatus') !== 'join' || form.get('knownGroup')?.trim() || form.has('identityChoice') || form.has('identityVersion')) {
         sendJson(res, 403, { error: 'forbidden', message: 'На стойке доступна только заявка на подбор группы.' });
         return;
       }
@@ -638,7 +638,13 @@ export function createHomeGroupsServer(deps: HomeGroupsDeps) {
       : what === 'coordinators' ? await deps.manager.createCoordinator(call.body, call.actor)
       : await deps.creator.group(call.body, call.actor);
     if (!outcome.ok) {
-      sendJson(res, ACTION_STATUS[outcome.error], { error: outcome.error, message: outcome.message } satisfies ActionError);
+      const review = 'identityReview' in outcome ? outcome.identityReview : undefined;
+      const limited = call.role === 'registration';
+      sendJson(res, ACTION_STATUS[outcome.error], {
+        error: outcome.error,
+        message: review && limited ? 'Нужна сверка с карточкой человека. Попросите координатора принять заявку.' : outcome.message,
+        ...(!limited && review ? { identityReview: review } : {}),
+      } satisfies ActionError);
       return;
     }
     deps.invalidateViews();

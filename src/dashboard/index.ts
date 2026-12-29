@@ -1,3 +1,5 @@
+import { resolveIdentity } from '../home-groups/events/requestIdentity.js';
+import { EventError, eventTransaction } from '../home-groups/events/programs.js';
 import { EventRegistrations } from '../home-groups/events/registrations.js';
 import { CoordinatorsRepo } from '../db/repos/coordinators.repo.js';
 import { GroupsRepo } from '../db/repos/groups.repo.js';
@@ -107,8 +109,13 @@ async function main(): Promise<void> {
     // чтобы удовлетворить ограничение схемы. «дашборд» вместо id служителя — вход
     // там по паролю, а не по учётке конкретного человека.
     createRegistration: async (input) => {
-      const created = await users.createManual({
-        ...(input as ManualRegistrationInput), platform: 'telegram', byAdminId: 'дашборд',
+      const created = await eventTransaction(db, async client => {
+        const form = input as ManualRegistrationInput;
+        const owner = await resolveIdentity(client, form);
+        if (!owner) return new UsersRepo(client).createManual({ ...form, platform: 'telegram', byAdminId: 'дашборд' });
+        const existing = owner.kind === 'user' ? await new UsersRepo(client).findById(owner.id) : null;
+        if (!existing?.registration_no) throw new EventError(409, 'Продолжите в форме регистрации на портале домашних групп.');
+        return existing;
       });
       // Тот же принцип, что и у бота (см. mdgRequestType, showSummary в fsm.ts):
       // ответ про малую группу заводит заявку служителю — иначе человек, которого

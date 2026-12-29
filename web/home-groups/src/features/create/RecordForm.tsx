@@ -1,6 +1,6 @@
 import { requestId } from '../../shared/uuid';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import type { IntakeCampaign } from '@contracts';
+import type { IdentityReview, IntakeCampaign } from '@contracts';
 import { ru } from '../../shared/i18n/ru';
 import { splitList, toggleInList } from '../../shared/multiValue';
 import { Button } from '../../shared/ui';
@@ -51,6 +51,8 @@ export function RecordForm({ spec, path, submitLabel, busyLabel, onClose, onCrea
   const [values, setValues] = useState<Record<string, string>>(spec.initial);
   const [problems, setProblems] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
+  const [review, setReview] = useState<IdentityReview>();
+  const [choice, setChoice] = useState('');
   const refs = useRef<Record<string, Control | null>>({});
 
   // Видимые поля пересчитываются от введённого: ветвление (`showWhen`) зависит от соседних полей.
@@ -67,6 +69,8 @@ export function RecordForm({ spec, path, submitLabel, busyLabel, onClose, onCrea
   const change = (name: string, value: string, fills?: Record<string, string>) => {
     setValues((v) => ({ ...v, ...fills, [name]: value }));
     setServerError(null);
+    setReview(undefined);
+    setChoice('');
     setProblems((p) => (p[name] ? { ...p, [name]: '' } : p));
   };
 
@@ -87,6 +91,11 @@ export function RecordForm({ spec, path, submitLabel, busyLabel, onClose, onCrea
       return;
     }
     const fields: Record<string, string> = { ...(path === 'people/create' ? spec.hidden : initialHidden) };
+    if (review) {
+      if (!choice) return;
+      fields.identityChoice = choice;
+      fields.identityVersion = review.version;
+    }
     if (submissionKey) fields.submissionKey = submissionKey;
     for (const f of all) {
       const v = (values[f.name] ?? '').trim();
@@ -100,7 +109,11 @@ export function RecordForm({ spec, path, submitLabel, busyLabel, onClose, onCrea
     // Окно могли закрыть, пока шёл запрос: запись всё равно создана, подтверждение показывает родитель.
     if (result === null) return;
     if (result.ok) onCreated(result);
-    else setServerError(result.message);
+    else {
+      setServerError(result.message);
+      setReview(result.review);
+      setChoice('');
+    }
   }
 
   const renderField = (f: FieldSpec, outerHintId?: string) => {
@@ -274,6 +287,29 @@ export function RecordForm({ spec, path, submitLabel, busyLabel, onClose, onCrea
           {serverError}
         </p>
       )}
+      {review && (
+        <fieldset className={styles.addressBlock} disabled={busy}>
+          <legend>Это тот же человек?</legend>
+          <p className={styles.hint}>В новой заявке — {[values.fio, values.phone, values.age, values.place ?? values.location].filter(Boolean).join(' · ')}</p>
+          {review.candidates.map(c => (
+            <label key={c.ref} className={styles.check}>
+              <input type="radio" name={uid + '-identity'} checked={choice === c.ref} onChange={() => setChoice(c.ref)} />
+              <span>
+                <strong>{c.fio}</strong> {[c.phone, c.age, c.place].filter(Boolean).join(' · ')}
+                <br />
+                <span className={styles.fieldHint}>
+                  {c.phoneMatch ? 'Совпадает телефон' : c.nameMatch ? 'Совпадает ФИО' : 'Похожее ФИО'}
+                </span>
+              </span>
+            </label>
+          ))}
+          <label className={styles.check}>
+            <input type="radio" name={uid + '-identity'} checked={choice === 'new'} onChange={() => setChoice('new')} />
+            Это другой человек, создать отдельную карточку
+          </label>
+          <p className={styles.hint}>При выборе существующей карточки её заполненные данные сохранятся. Изменить их можно в разделе «Люди».</p>
+        </fieldset>
+      )}
       {footnote}
       <div className={styles.foot}>
         {onClose && (
@@ -281,7 +317,7 @@ export function RecordForm({ spec, path, submitLabel, busyLabel, onClose, onCrea
             {ru.create.cancel}
           </Button>
         )}
-        <Button type="submit" variant="primary" disabled={busy}>
+        <Button type="submit" variant="primary" disabled={busy || (!!review && !choice)}>
           {busy ? (busyLabel ?? ru.create.submitting) : submitLabel}
         </Button>
       </div>

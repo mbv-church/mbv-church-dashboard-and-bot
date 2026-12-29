@@ -8,7 +8,7 @@ import { API_BASE, FIXTURES_MODE, LOGIN_URL } from './base';
 export class ApiError extends Error {
   readonly status: number;
   readonly code: ActionError['error'] | null;
-  constructor(status: number, message: string, code: ActionError['error'] | null = null) {
+  constructor(status: number, message: string, code: ActionError['error'] | null = null, readonly identityReview?: ActionError['identityReview']) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
@@ -103,16 +103,18 @@ export async function apiPost<T>(path: string, body: unknown): Promise<T> {
     throw new ApiError(401, 'Нужно войти');
   }
   if (!response.ok) {
+    let identityReview: ActionError['identityReview'];
     let code: ActionError['error'] | null = null;
     let message = response.status === 403 ? 'Нет доступа' : `Ошибка ${response.status}`;
     try {
       const data = (await response.json()) as Partial<ActionError>;
       if (typeof data.error === 'string' && ACTION_CODES.includes(data.error)) code = data.error;
+      if (code === 'conflict' && Array.isArray(data.identityReview?.candidates)) identityReview = data.identityReview;
       if (typeof data.message === 'string' && data.message) message = data.message;
     } catch {
       /* тело не JSON (например, страница прокси): остаёмся с общим текстом по статусу */
     }
-    throw new ApiError(response.status, message, code);
+    throw new ApiError(response.status, message, code, identityReview);
   }
   try {
     return (await response.json()) as T;

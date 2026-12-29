@@ -6,6 +6,7 @@ import { RequestsRepo, type RequestInput, type RequestWithUser } from '../../db/
 import { UsersRepo, type ManualRegistrationInput, type UserRow } from '../../db/repos/users.repo.js';
 import type { IntakeCampaign } from '../contracts.js';
 import { moscowDate } from './contracts.js';
+import { resolveIdentity, verifyAccount, type IdentityDecision, type RequestOwner } from './requestIdentity.js';
 import { canonicalEventUser } from './identity.js';
 import { EventError, eventTransaction, lockEventProgram } from './programs.js';
 
@@ -49,6 +50,9 @@ async function allocateNumber(client: PoolClient): Promise<number> {
 }
 
 async function register(client: PoolClient, program: string, user: number, draft: ProfilePatch & { hobby?: string; profession?: string; family?: string; comment?: string; preferredContact?: string }, source: 'bot' | 'manual') {
+  const update = () => source === 'manual'
+    ? fillCard(client, { id: user, kind: 'user' }, draft, true)
+    : new UsersRepo(client).savePatch(user, draft);
   const existing = await client.query<{ id: string; registration_no: number }>(
     'SELECT id, registration_no FROM event_registrations WHERE program_id = $1 AND user_id = $2', [program, user],
   );
@@ -59,7 +63,7 @@ async function register(client: PoolClient, program: string, user: number, draft
       [prior.id, JSON.stringify(draft)],
     );
     if (snapshot.rows[0]?.changed ?? true) {
-      await new UsersRepo(client).savePatch(user, draft);
+      await update();
       await client.query(
         'INSERT INTO event_surveys (registration_id, schema_version, source, answers) VALUES ($1,1,$2,$3)', [prior.id, source, JSON.stringify(draft)],
       );
@@ -67,7 +71,7 @@ async function register(client: PoolClient, program: string, user: number, draft
     return { id: user, number: prior.registration_no, request: null, created: false };
   }
 
-  await new UsersRepo(client).savePatch(user, draft);
+  await update();
   const number = await allocateNumber(client);
   const registration = await client.query<{ id: string }>(
     `INSERT INTO event_registrations (program_id, user_id, registration_no, source)
@@ -103,7 +107,7 @@ type Intake = {
   campaignOnly?: boolean;
   groupName?: string;
 } & (
-  | { source: 'manual'; actor: string; form: ManualRegistrationInput; verifiedOwner?: string }
+  | { source: 'manual'; actor: string; form: ManualRegistrationInput; verifiedOwner?: string; decision?: IdentityDecision }
   | { source: 'bot'; userId: number; draft: Draft }
 );
 
@@ -125,84 +129,64 @@ export async function currentIntakeCampaign(
   return rows[0] ?? null;
 }
 
-type IntakeOwner = { id: number; kind: 'user' | 'person' };
-
-async function intakeOwner(client: PoolClient, input: Intake): Promise<IntakeOwner> {
-  const form = input.source === 'manual' ? input.form : input.draft;
-  const linkedUser = input.source === 'bot' ? await canonicalEventUser(client, input.userId) : null;
-  if (!form.phone && linkedUser !== null) return { id: linkedUser, kind: 'user' };
-  await client.query("SELECT pg_advisory_xact_lock(hashtextextended('event-intake-phone:' || person_phone_key($1), 0))", [form.phone]);
-  const matching = await client.query<IntakeOwner & { full_name: string | null }>(
-    `SELECT DISTINCT c.id, c.full_name, 'user' AS kind FROM users u
-     LEFT JOIN event_user_aliases a ON a.alias_user_id = u.id
-     JOIN users c ON c.id = coalesce(a.canonical_user_id, u.id)
-     WHERE person_phone_key(u.phone) = person_phone_key($1)
-     UNION ALL
-     SELECT id, full_name, 'person' FROM persons
-     WHERE archived_at IS NULL AND person_phone_key(phone) = person_phone_key($1) LIMIT 2`, [form.phone],
-  );
-  const candidate = matching.rows[0];
+async function intakeOwner(client: PoolClient, input: Intake): Promise<RequestOwner> {
   if (input.source === 'bot') {
-    if (matching.rows.some((row) => row.kind !== 'user' || row.id !== linkedUser)) {
-      throw new EventError(409, 'Телефон связан с другой карточкой. Попросите служителя сверить данные на стойке.');
-    }
-    return { id: linkedUser!, kind: 'user' };
+    const id = await canonicalEventUser(client, input.userId);
+    if (input.draft.phone) await verifyAccount(client, { fio: input.draft.fio ?? '', phone: input.draft.phone }, 'u' + id, true);
+    return { id, kind: 'user' };
   }
-  if (input.verifiedOwner && (matching.rows.length !== 1 || !candidate ||
-      (candidate.kind==='user'?'u':'p') + candidate.id !== input.verifiedOwner)) {
-    throw new EventError(409, 'Телефон не совпадает с карточкой портала. Проверьте номер или обратитесь к координатору.');
+  const { form } = input;
+  if (input.verifiedOwner) {
+    await verifyAccount(client, form, input.verifiedOwner, false);
+    return { id: Number(input.verifiedOwner.slice(1)), kind: input.verifiedOwner.startsWith('u') ? 'user' : 'person' };
   }
-  if (matching.rows.length > 1 || (candidate && candidate.full_name?.trim().toLowerCase() !== input.form.fio.trim().toLowerCase())) {
-    throw new EventError(409, 'Сверьте ФИО и телефон. По телефону найден другой человек или несколько карточек.');
-  }
+  const candidate = await resolveIdentity(client, form, input.decision);
   if (candidate) return candidate;
   const { rows } = await client.query<{ id: number }>(
     `INSERT INTO users (platform, platform_user_id, chat_id, full_name, phone, registered_by, consent_at)
      VALUES ('telegram', $1, '', $2, $3, $4, now()) RETURNING id`,
-    ['manual:' + randomUUID(), input.form.fio, input.form.phone, input.actor],
+    ['manual:' + randomUUID(), form.fio, form.phone, input.actor],
   );
   return { id: rows[0]!.id, kind: 'user' };
 }
 
-async function updateOwner(client: PoolClient, owner: IntakeOwner, input: Intake, answers: ProfilePatch) {
-  if (owner.kind === 'person' && input.source === 'manual') {
-    const form = input.form;
-    const updated = await client.query(
-      `UPDATE persons SET age = CASE WHEN $12 THEN coalesce(age,$2) ELSE coalesce($2,age) END, place = coalesce($3, place),
-         schedule = coalesce($4, schedule), address = CASE WHEN $12 THEN coalesce(address,$5) ELSE coalesce($5,address) END,
-         hobby = coalesce($6, hobby), profession = coalesce($7, profession),
-         family_status = coalesce($8, family_status), note = coalesce($9, note)
-       WHERE id = $1 AND archived_at IS NULL AND person_phone_key(phone) = person_phone_key($10)
-         AND lower(btrim(full_name)) = lower(btrim($11))`,
-      [owner.id, form.age, form.location, form.schedule, form.address, form.hobby, form.profession,
-       form.family, form.comment, form.phone, form.fio, Boolean(input.verifiedOwner)],
-    );
-    if (!updated.rowCount) throw new EventError(409, 'Карточка изменилась. Сверьте данные перед отправкой.');
+// Дополняем только пустые поля. Смена номера и правка уже проверенных данных требуют отдельного действия.
+async function fillCard(client: PoolClient, owner: RequestOwner, form: Partial<ManualRegistrationInput>, registration: boolean) {
+  const values = [owner.id, form.age, form.location, form.schedule, form.address, form.hobby, form.profession, form.family, form.comment];
+  const saved = owner.kind === 'person' ? await client.query(
+    `UPDATE persons SET age=coalesce(age,$2), place=coalesce(place,$3), schedule=coalesce(schedule,$4),
+       address=coalesce(address,$5), hobby=coalesce(hobby,$6), profession=coalesce(profession,$7),
+       family_status=coalesce(family_status,$8), note=coalesce(note,$9)
+     WHERE id=$1 AND archived_at IS NULL`, values,
+  ) : await client.query(
+    `UPDATE users SET age=coalesce(age,$2), location=coalesce(location,$3), schedule_raw=coalesce(schedule_raw,$4),
+       address_raw=coalesce(address_raw,$5), hobby=coalesce(hobby,$6), profession=coalesce(profession,$7),
+       family_status=coalesce(family_status,$8), admin_comment=coalesce(admin_comment,$9),
+       preferred_contact=coalesce(preferred_contact,$10), church=coalesce(church,$11), mdg_status=coalesce(mdg_status,$12),
+       leader_name=coalesce(leader_name,$13), intake_at=CASE WHEN $14 THEN coalesce(intake_at,now()) ELSE intake_at END
+     WHERE id=$1`, [...values, form.preferredContact, form.church, form.mdgStatus, form.leaderName, registration],
+  );
+  if (!saved.rowCount) throw new EventError(409, 'Карточка изменилась. Сверьте данные перед отправкой.');
+  if (owner.kind === 'user' && (form.schedule || form.address)) await client.query('SELECT sync_potential_group($1)', [owner.id]);
+}
+
+async function updateOwner(client: PoolClient, owner: RequestOwner, input: Intake, answers: ProfilePatch) {
+  if (input.source === 'manual') {
+    await fillCard(client, owner, input.form, true);
     return;
   }
   const { rows: [current] } = await client.query(
     `UPDATE users SET intake_at = coalesce(intake_at, now()) WHERE id = $1
      RETURNING full_name, age, address_raw, location, schedule_raw`, [owner.id]);
   const patch = { ...answers };
-  if (input.source === 'bot' || input.verifiedOwner) {
-    // Новые ответы видны в исходной заявке. Сохраняем уже проверенные данные карточки.
-    if (current.full_name?.trim() && answers.fio &&
-        current.full_name.trim().toLowerCase() !== answers.fio.trim().toLowerCase()) return;
-    if (current.age?.trim()) delete patch.age;
-    if (current.address_raw && hasStreet(current.address_raw)) delete patch.address;
-    if (current.location?.trim()) delete patch.location;
-    if (current.schedule_raw?.trim()) delete patch.schedule;
-  }
+  // Новые ответы видны в исходной заявке. Сохраняем уже проверенные данные карточки.
+  if (current.full_name?.trim() && answers.fio &&
+      current.full_name.trim().toLowerCase() !== answers.fio.trim().toLowerCase()) return;
+  if (current.age?.trim()) delete patch.age;
+  if (current.address_raw && hasStreet(current.address_raw)) delete patch.address;
+  if (current.location?.trim()) delete patch.location;
+  if (current.schedule_raw?.trim()) delete patch.schedule;
   await new UsersRepo(client).savePatch(owner.id, patch);
-  if (input.source === 'manual') {
-    const { hobby, profession, family, comment, preferredContact } = input.form;
-    await client.query(
-      `UPDATE users SET hobby = coalesce($2,hobby), profession = coalesce($3,profession),
-         family_status = coalesce($4,family_status), admin_comment = coalesce($5,admin_comment),
-         preferred_contact = coalesce($6,preferred_contact) WHERE id = $1`,
-      [owner.id, hobby, profession, family, comment, preferredContact],
-    );
-  }
 }
 
 function answersFor(input: Intake): ProfilePatch & { intakeIntent?: IntakeIntent } {
@@ -236,21 +220,29 @@ async function ensureRegistration(
 export class EventRegistrations {
   constructor(private readonly db: Pool) {}
 
-  /** Обычная форма «Создать заявку» связывает человека триггером после вставки. */
-  async dashboardRequest(input: RequestInput): Promise<number> {
+  /** До создания заявки проверяем совпадения и связываем её с выбранной карточкой в той же транзакции. */
+  async dashboardRequest(input: RequestInput, decision?: IdentityDecision): Promise<number> {
     return eventTransaction(this.db, async (client) => {
       const requests = new RequestsRepo(client);
-      if (input.type === 'question' || input.status === 'Аннулирована') return requests.createFromDashboard(input);
       await client.query("SELECT pg_advisory_xact_lock_shared(hashtext('event_program_create'))");
-      const campaign = await currentIntakeCampaign(client, true);
-      const id = await requests.createFromDashboard(input);
+      const campaign = input.type === 'question' || input.status === 'Аннулирована' ? null : await currentIntakeCampaign(client, true);
+      let owner = await resolveIdentity(client, input, decision);
+      if (!owner) {
+        const { rows } = await client.query<{ id: number }>(
+          "INSERT INTO persons(full_name, phone, created_by) VALUES ($1,$2,'заявка') RETURNING id",
+          [input.fio, input.phones?.[0] ?? input.phone],
+        );
+        owner = { kind: 'person', id: rows[0]!.id };
+      }
+      await fillCard(client, owner, {
+        age: input.age ?? undefined, location: input.place ?? undefined,
+        address: input.street ?? undefined, schedule: input.schedule ?? undefined,
+        hobby: input.hobby ?? undefined, profession: input.profession ?? undefined, family: input.family ?? undefined,
+      }, false);
+      const id = await requests.createFromDashboard(input, owner);
       if (!campaign) return id;
-      const { rows } = await client.query<{ user_id: number | null; person_id: number | null }>(
-        'SELECT user_id, person_id FROM requests WHERE id = $1', [id],
-      );
-      const owner = rows[0]!;
-      const user = owner.user_id === null ? null : await canonicalEventUser(client, owner.user_id);
-      const registration = await ensureRegistration(client, campaign.id, user, owner.person_id, 'manual');
+      const registration = await ensureRegistration(client, campaign.id,
+        owner.kind === 'user' ? owner.id : null, owner.kind === 'person' ? owner.id : null, 'manual');
       await client.query(
         'UPDATE requests SET event_program_id = $2, event_registration_id = $3 WHERE id = $1',
         [id, campaign.id, registration.id],
@@ -266,7 +258,7 @@ export class EventRegistrations {
     const scope = input.source === 'manual' ? 'desk:' + input.actor : 'bot:' + String(input.userId);
     const answers = answersFor(input);
     const fingerprint = createHash('sha256').update(JSON.stringify({
-      answers, campaignOnly: Boolean(input.campaignOnly), groupName: input.groupName,
+      answers, decision: input.source === 'manual' ? input.decision : undefined, campaignOnly: Boolean(input.campaignOnly), groupName: input.groupName,
     })).digest('hex');
 
     const run = async (client: PoolClient) => {
@@ -318,13 +310,13 @@ export class EventRegistrations {
       if (request) {
         const { fio, phone, age, location, address, schedule } = answers;
         await client.query('UPDATE requests SET intake_snapshot=$2 WHERE id=$1',
-          [request.id, JSON.stringify({ fio, phone, age, location, address, schedule })]);
+          [request.id, JSON.stringify(input.source === 'manual' ? input.form : { fio, phone, age, location, address, schedule })]);
       }
       if (input.source === 'manual') {
         await client.query(
           `INSERT INTO audit_log (actor, service, action, entity_type, entity_id, after)
            VALUES ($1, 'home-groups', 'registration.create', $2, $3, $4::jsonb)`,
-          [input.actor, owner.kind, id, JSON.stringify({ registrationNo: number, requestId: request?.id ?? null })],
+          [input.actor, owner.kind, id, JSON.stringify({ registrationNo: number, requestId: request?.id ?? null, identityChoice: input.decision?.choice })],
         );
       }
       const result = { id, number, campaign };
@@ -341,28 +333,22 @@ export class EventRegistrations {
     return eventTransaction(this.db, async (client) => {
       await assertOpen(client, program);
       const { consent: _consent, followUp: _followUp, followUpAt: _followUpAt, phoneAttempts: _attempts, eventProgramId: _program, ...answers } = draft;
-      return register(client, program, await canonicalEventUser(client, user), answers, 'bot');
+      const id = await canonicalEventUser(client, user);
+      if (answers.phone) await verifyAccount(client, { fio: answers.fio ?? '', phone: answers.phone }, 'u' + id, true);
+      return register(client, program, id, answers, 'bot');
     });
   }
 
   async manual(program: string, form: ManualRegistrationInput, actor: string) {
     return eventTransaction(this.db, async (client) => {
       await assertOpen(client, program);
-      const matching = await client.query<{ id: number; full_name: string | null }>(
-        "SELECT DISTINCT c.id,c.full_name FROM users u LEFT JOIN event_user_aliases a ON a.alias_user_id = u.id JOIN users c ON c.id = coalesce(a.canonical_user_id,u.id) WHERE person_phone_key(u.phone) = person_phone_key($1) ORDER BY c.id LIMIT 2", [form.phone],
-      );
-      const candidate = matching.rows[0];
-      if (matching.rows.length > 1 || (candidate && candidate.full_name?.trim().toLowerCase() !== form.fio.trim().toLowerCase())) {
-        throw new EventError(409, 'По этому телефону найден другой человек или несколько карточек. Сверьте данные перед регистрацией.');
-      }
+      const candidate = await resolveIdentity(client, form);
+      if (candidate?.kind === 'person') throw new EventError(409, 'Продолжите в форме регистрации на портале домашних групп.');
       const user = candidate?.id ?? (await client.query<{ id: number }>(
         `INSERT INTO users (platform, platform_user_id, chat_id, full_name, phone, registered_by, consent_at)
          VALUES ('telegram', $1, '', $2, $3, $4, now()) RETURNING id`, ['manual:' + randomUUID(), form.fio, form.phone, actor],
       )).rows[0]!.id;
-      await client.query(
-        'UPDATE users SET hobby = coalesce($2,hobby), profession = coalesce($3,profession), family_status = coalesce($4,family_status), admin_comment = coalesce($5,admin_comment), preferred_contact = coalesce($6,preferred_contact) WHERE id = $1',
-        [user, form.hobby ?? null, form.profession ?? null, form.family ?? null, form.comment ?? null, form.preferredContact ?? null],
-      );
+
       return register(client, program, user, {
         fio: form.fio, phone: form.phone, church: form.church ?? undefined,
         mdgStatus: form.mdgStatus ?? undefined, leaderName: form.leaderName ?? undefined,

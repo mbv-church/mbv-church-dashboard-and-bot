@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { CreateRecordBody, CreateRecordOk, CreateRegistrationOk, IntakeCampaign } from '@contracts';
+import type { CreateRecordBody, CreateRecordOk, CreateRegistrationOk, IdentityReview, IntakeCampaign } from '@contracts';
 import { ApiError, apiPost } from '../../shared/api/client';
 import { queryKeys } from '../../shared/api/queries';
 import { ru } from '../../shared/i18n/ru';
@@ -9,7 +9,7 @@ import { FORM_META_KEY } from './useFormMeta';
 export type CreatePath = 'requests/create' | 'groups/create' | 'people/create' | 'coordinators/create';
 
 /** `registrationNo` приходит только от регистрации участника: у заявки и группы номера регистрации нет. */
-export type CreateResult = { ok: true; id: number; registrationNo?: number; eventRegistration?: boolean; campaign?: IntakeCampaign } | { ok: false; message: string };
+export type CreateResult = { ok: true; id: number; registrationNo?: number; eventRegistration?: boolean; campaign?: IntakeCampaign } | { ok: false; message: string; review?: IdentityReview };
 
 /**
  * Текст ошибки для человека. Отказ проверки (`bad_request`) сервер пишет по-русски и именно для
@@ -52,10 +52,10 @@ export function useCreateRecord(path: CreatePath) {
       }
       return { ...res };
     } catch (e) {
-      if (path === 'people/create' && e instanceof ApiError && e.code === 'conflict') {
+      if (path === 'people/create' && e instanceof ApiError && e.code === 'conflict' && !e.identityReview) {
         await client.invalidateQueries({ queryKey: FORM_META_KEY });
       }
-      return { ok: false, message: createErrorMessage(e) };
+      return { ok: false, message: createErrorMessage(e), review: e instanceof ApiError ? e.identityReview : undefined };
     } finally {
       inFlight.current = false;
       setBusy(false);
