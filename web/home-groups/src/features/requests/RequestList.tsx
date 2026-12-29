@@ -7,7 +7,7 @@ import { DataChanges, useChangesDisclosure } from './DataChanges';
 import { SavedTag } from './SavedTag';
 import { AssistantTag } from './assistant/AssistantTag';
 import { isUnscored, noticeNeedsAttention, proposalOf } from './model';
-import { isRequestRowSurface, isRequestRowTap } from './rowActivation';
+import { isRequestRowSurface } from './rowActivation';
 import styles from './Requests.module.css';
 
 function proposalText(r: RequestItem) {
@@ -80,9 +80,6 @@ export function RequestList({ items, selectedId, onSelect, selection }: RequestL
               key={r.id}
               className={`${styles.row} ${selectedId === r.id ? styles.selected : ''} ${picked ? styles.picked : ''}`}
               onClick={(e) => {
-                if (isRequestRowTap(e) && isRequestRowSurface(e)) onSelect(r.id);
-              }}
-              onDoubleClick={(e) => {
                 if (isRequestRowSurface(e)) onSelect(r.id);
               }}
             >
