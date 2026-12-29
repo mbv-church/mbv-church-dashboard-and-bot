@@ -220,6 +220,7 @@ export function composeService(db: Pool, engine: PlanEngineApi, opts: ComposeOpt
   const contacts = createContacts({ contacts: new ContactsRepo(db) });
   const usersRepo = new UsersRepo(db);
   const manager = createManager({
+    db,
     groups: new GroupsRepo(db), coordinators: new CoordinatorsRepo(db), teamRoles: new TeamRolesRepo(db), directions: new GroupDirectionsRepo(db), requests: requestsRepo, users: usersRepo, audit: new AuditRepo(db), locate,
   });
   // Кампания «40 дней» (только чтение): те же репозитории и тот же расчёт, что у бота и старого дашборда.

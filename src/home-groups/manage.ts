@@ -1,3 +1,5 @@
+import type { Pool } from 'pg';
+import { closeGroup } from './closeGroup.js';
 import { parseCoordinatorForm, parseGroupForm } from '../dashboard/forms.js';
 import { validGroupAge } from './groupAge.js';
 import type { AuditRepo } from '../db/repos/audit.repo.js';
@@ -87,6 +89,7 @@ function groupToFields(g: GroupRow): URLSearchParams {
 }
 
 export function createManager(deps: {
+  db?: Pool;
   groups: Pick<GroupsRepo, 'findActive' | 'update' | 'archive' | 'personName' | 'personFromRequest' | 'personPhone'>;
   coordinators: Pick<CoordinatorsRepo, 'create' | 'findActive' | 'rename' | 'archive'>;
   teamRoles: Pick<TeamRolesRepo, 'existing'>;
@@ -232,6 +235,13 @@ export function createManager(deps: {
       // Район и метро ищем, только когда адрес поменяли: правку района или метро руками при прежнем адресе не перетираем.
       const addressChanged = given.has('address') && (input.address ?? '') !== (current.address ?? '');
       const auto = addressChanged || districtCleared ? await autoPlace(deps.locate, input.address, input.district) : {};
+      const selection = (body as { closure?: unknown }).closure;
+      if (input.status === 'Закрыта' && current.status !== 'Закрыта') {
+        if (!deps.db) return fail('bad_request', 'Нельзя проверить состав группы.');
+        return closeGroup(deps.db, id, actor, selection, async client =>
+          Boolean(await deps.groups.update(id, { ...input, ...auto }, client)));
+      }
+      if (selection !== undefined) return fail('bad_request', 'Обновите карточку группы перед закрытием.');
       const updated = await deps.groups.update(id, { ...input, ...auto });
       if (!updated) return fail('not_found', 'Группа не найдена.');
       await deps.audit.write(actor, 'group.update', 'group', id, { fields: [...given.keys()], ...(Object.keys(auto).length ? { auto: Object.keys(auto) } : {}) });

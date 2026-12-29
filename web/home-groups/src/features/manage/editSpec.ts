@@ -47,6 +47,7 @@ export interface EditField {
 
 export interface EditSpec {
   fields: EditField[];
+  roster?: GroupItem['members'];
   /** Для форм, которым вместе с изменёнными полями нужны исходные значения для проверки конфликта. */
   buildBody?: (changes: Record<string, string>) => object;
   /** Значения при открытии формы. У флажка — '1' (отмечен) или ''. */
@@ -132,6 +133,7 @@ function groupEditFields(g: GroupItem, meta: FormMeta): EditSpec {
   const t = m.group.fields;
   const keep = m.group.keepHint;
   return {
+    roster: g.members,
     fields: [
       // ФИО ведущего и соведущего текстом не правится: это люди из «Людей», имя и телефон — из их карточек.
       {

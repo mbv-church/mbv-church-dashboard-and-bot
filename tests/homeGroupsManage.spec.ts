@@ -16,6 +16,7 @@ afterAll(async () => { await db.end(); });
 beforeEach(async () => { await truncateAll(db); });
 
 const manager = () => createManager({
+  db,
   groups: new GroupsRepo(db), coordinators: new CoordinatorsRepo(db), teamRoles: new TeamRolesRepo(db), directions: new GroupDirectionsRepo(db), requests: new RequestsRepo(db), users: new UsersRepo(db), audit: new AuditRepo(db),
 });
 
@@ -475,4 +476,25 @@ describe('район и метро по адресу при сохранении
     await located().updateGroup(id, { fields: { district: 'Онлайн', address: 'пр. Энгельса 100' } }, 'a');
     expect((await g(id)).district).toBe('Онлайн');
   });
+});
+
+test('закрытие группы завершает только её состав и запускает подбор только по выбору', async () => {
+  const id = await group();
+  const other = await group();
+  const { rows: people } = await db.query("INSERT INTO persons(full_name) VALUES ('А'), ('Б'), ('В') RETURNING id");
+  const [a, b, c] = people.map(p => p.id);
+  await db.query('INSERT INTO group_members(group_id,person_id) VALUES ($1,$2),($1,$3),($1,$4),($5,$2)', [id,a,b,c,other]);
+  await db.query("INSERT INTO requests(person_id,type,status,origin,responsible) VALUES ($1,'join_group','В работе','ui','Игорь')", [b]);
+  const { rows } = await db.query('SELECT * FROM current_group_members WHERE group_id=$1 ORDER BY person_id', [id]);
+  const closure = rows.map(m => ({ key: m.person_key, version: m.membership_key, match: m.person_id !== c }));
+  const fields = { status: 'Закрыта' };
+  expect(await manager().updateGroup(id, { fields, closure: closure.slice(1) }, 'а')).toMatchObject({ ok: false, error: 'conflict' });
+  expect((await g(id)).status).toBe('Функционирует');
+  expect(await manager().updateGroup(id, { fields, closure }, 'а')).toEqual({ok:true});
+  expect((await g(id)).status).toBe('Закрыта');
+  expect((await db.query('SELECT group_id FROM current_group_members')).rows).toEqual([{ group_id: other }]);
+  expect((await db.query('SELECT person_id,responsible FROM requests ORDER BY person_id')).rows)
+    .toEqual([{person_id:a,responsible:null},{person_id:b,responsible:'Игорь'}]);
+  expect((await db.query("SELECT id FROM audit_log WHERE action='request.from_closed_group'")).rowCount).toBe(2);
+  expect(await manager().updateGroup(id, { fields, closure }, 'а')).toMatchObject({ok:false});
 });
