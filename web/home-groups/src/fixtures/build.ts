@@ -360,6 +360,9 @@ export function buildRequests(): RequestsView {
       source: r.source,
       status: r.status,
       bucket: held ? 'human' : bucket,
+      ...(bucket === 'done' || bucket === 'cancelled' ? {} : {
+        cancelPreview: { createdOn: dateMinus(r.waitingDays ?? 0)!, returnedOn: null, version: `${r.id}:0` },
+      }),
       callback: r.callback,
       waitingDays: r.waitingDays,
       dataFill: [!!r.district, !!r.age, r.days.length > 0 || !!r.slot, !!r.street],

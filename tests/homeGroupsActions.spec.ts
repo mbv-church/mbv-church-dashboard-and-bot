@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { SessionService, type SessionStore } from '../src/dashboard/sessions.js';
 import { PlacementRepo, type ActionOutcome } from '../src/db/repos/placement.repo.js';
+import { RequestsRepo } from '../src/db/repos/requests.repo.js';
 import { createActions } from '../src/home-groups/actions.js';
 import { composeService, engine as realEngine } from '../src/home-groups/composition.js';
 import { createHomeGroupsServer } from '../src/home-groups/server.js';
@@ -107,6 +108,67 @@ describe('массовые действия над заявками', () => {
     expect((await db.query('SELECT callback FROM requests')).rows.every((r) => r.callback)).toBe(true);
   });
 
+  const previewVersions = async () => Object.fromEntries(
+    (await new RequestsRepo(db).forDashboard()).map((r) => [r.id, r.cancel_preview?.version]),
+  );
+
+  test('завершение кампании учитывает дату создания МСК, повторное обращение, возврат и все назначения', async () => {
+    const [first, last, newer, returned, repeat] = [await mk(), await mk('В работе'), await mk(), await mk(), await mk()];
+    await db.query(`UPDATE requests SET callback = true, created_at = '2026-12-10T20:59:59.999Z',
+      requested_at = '2026-12-01'`);
+    await db.query("UPDATE requests SET responsible = 'Анна', requested_at = '2026-12-15' WHERE id = $1", [first]);
+    await db.query("UPDATE requests SET created_at = '2026-12-10T21:00:00Z' WHERE id = $1", [newer]);
+    await db.query(`INSERT INTO audit_log (at, actor, service, entity_type, entity_id, action) VALUES
+      ('2026-12-10T21:00:00Z','a','bot','request',$1,'request.reopen'),
+      ('2026-12-12T01:00:00Z','a','bot','request',$2,'request.repeat')`, [returned, repeat]);
+    const versions = await previewVersions();
+    expect(await actions().bulk({
+      ids: [first, last, newer, returned, repeat], action: 'cancel', reason: 'campaign_ended',
+      campaignName: '40 дней молитвы', through: '2026-12-10', versions,
+    }, 'boss')).toEqual({ ok: true, done: 2, skipped: 3 });
+    const rows = (await db.query('SELECT id, status, cancel_reason, callback FROM requests ORDER BY id')).rows;
+    expect(rows.slice(0, 2)).toEqual([first, last].map((id) => ({
+      id, status: 'Аннулирована', cancel_reason: 'Заявка закрыта в связи с завершением кампании «40 дней молитвы»', callback: false,
+    })));
+    expect(rows.slice(2).every((r) => r.status === 'Новая' && r.callback)).toBe(true);
+    const log = await db.query("SELECT * FROM audit_log WHERE action='request.close' ORDER BY entity_id");
+    expect(log.rows).toMatchObject([first, last].map((id) => ({
+      entity_id: id, actor: 'boss', note: '40 дней молитвы', after: { reason: 'campaign_ended', through: '2026-12-10' },
+    })));
+  });
+
+  test('аннулирование с проверкой версий пропускает изменения строки и журнала, архив, иные обращения и закрытые', async () => {
+    const ids = await Promise.all(Array.from({ length: 7 }, () => mk()));
+    const versions = await previewVersions();
+    await db.query("UPDATE requests SET status = 'Исполнена' WHERE id = $1", [ids[1]]);
+    await db.query("UPDATE requests SET callback = true WHERE id = $1", [ids[2]]);
+    await db.query("UPDATE requests SET archived_at = now() WHERE id = $1", [ids[3]]);
+    await db.query("UPDATE requests SET type = 'question' WHERE id = $1", [ids[4]]);
+    await db.query(`INSERT INTO audit_log (actor, service, entity_type, entity_id, action)
+      VALUES ('c','home-groups','request',$1,'request.call')`, [ids[5]]);
+    const out = await actions().bulk({ ids: [...ids, ids[0]], action: 'cancel', reason: 'no_answer', versions }, 'boss');
+    expect(out).toEqual({ ok: true, done: 2, skipped: 5 });
+    const cancelled = (await db.query("SELECT id FROM requests WHERE cancel_reason = 'Не отвечают'")).rows;
+    expect(new Set(cancelled.map((r) => r.id))).toEqual(new Set([ids[0], ids[6]]));
+  });
+
+  test('проверки аннулирования до первого изменения', async () => {
+    const ids = [await mk(), await mk()];
+    const versions = await previewVersions();
+    for (const body of [
+      { reason: 'no_answer', versions: { [ids[0]!]: versions[ids[0]!] } },
+      { reason: 'other', comment: ' ' },
+      { reason: 'other', comment: 'x'.repeat(501) },
+      { reason: 'campaign_ended', campaignName: 'Кампания', through: '2026-02-30' },
+      { reason: 'campaign_ended', campaignName: 'Кампания' },
+      { reason: 'campaign_ended', campaignName: ' ', through: '2026-12-10' },
+      { reason: 'unknown' },
+    ]) {
+      expect(await actions().bulk({ ids, action: 'cancel', versions, ...body }, 'boss')).toMatchObject({ ok: false, error: 'bad_request' });
+    }
+    expect((await db.query("SELECT * FROM requests WHERE status = 'Новая'")).rowCount).toBe(2);
+  });
+
   test('повторяющиеся номера считаются один раз', async () => {
     const a = await mk();
     expect(await actions().bulk({ ids: [a, a, a], action: 'assign', responsible: 'Анна' }, 'boss')).toEqual({ ok: true, done: 1, skipped: 0 });
@@ -178,6 +240,26 @@ describe('утверждение через HTTP на живой базе', () =
     )).rows[0]!.id;
     return { g, r };
   }
+
+  test('через HTTP снимок открытой заявки доступен до подтверждения, после остаются история и точная причина', async () => {
+    const { r } = await seed();
+    await db.query("UPDATE requests SET created_at = '2026-12-10T20:55:00Z' WHERE id = $1", [r]);
+    const app = await start();
+    try {
+      const before = (await app.list()).items.find((i) => i.id === r)!;
+      expect(before.cancelPreview?.createdOn).toBe('2026-12-10');
+      const res = await app.post('bulk', {
+        action: 'cancel', reason: 'campaign_ended', campaignName: '40 дней молитвы', through: '2026-12-10',
+        ids: [r], versions: { [r]: before.cancelPreview?.version },
+      });
+      expect(await res.json()).toEqual({ ok: true, done: 1, skipped: 0 });
+      const after = await app.list();
+      expect(after.items.find((i) => i.id === r)).toBeUndefined();
+      const cancelled = after.others.find((i) => i.id === r)!;
+      expect(cancelled.cancelReason).toBe('Заявка закрыта в связи с завершением кампании «40 дней молитвы»');
+      expect(cancelled.log.map((entry) => entry.text)).toContain('Аннулирована: кампания завершена («40 дней молитвы») · mbv_admin');
+    } finally { app.server.close(); }
+  });
 
   test('после «Утвердить» заявка в списке сразу становится утверждённой, а в журнале есть след', async () => {
     const { g, r } = await seed();

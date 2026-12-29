@@ -84,8 +84,9 @@ export function useBulkRequests(): UseMutationResult<BulkOk, Error, BulkBody> {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: BulkBody) => apiPost<BulkOk>('requests/bulk', body),
-    onSuccess: () =>
+    onSuccess: (_, body) =>
       Promise.all([
+        ...(body.action === 'cancel' ? [queryClient.invalidateQueries({ queryKey: queryKeys.people })] : []),
         queryClient.invalidateQueries({ queryKey: queryKeys.requests }),
         queryClient.invalidateQueries({ queryKey: queryKeys.today }),
         queryClient.invalidateQueries({ queryKey: queryKeys.team }),

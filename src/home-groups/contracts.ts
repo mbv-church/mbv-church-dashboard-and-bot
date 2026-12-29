@@ -29,7 +29,7 @@
  *   POST /api/v1/requests/:id/assign    AssignBody      → ActionOk | ActionError («в работе у»)
  *   POST /api/v1/requests/:id/call      CallBody        → ActionOk | ActionError (итог звонка)
  *   GET  /api/v1/team                   → TeamView (нагрузка, сроки ожидания, действия за неделю)
- *   POST /api/v1/requests/bulk          BulkBody → BulkOk | ActionError (передать или отметить «нужен звонок» сразу нескольким)
+ *   POST /api/v1/requests/bulk          BulkBody → BulkOk | ActionError (передать, отметить «нужен звонок» или аннулировать выбранные)
  *   POST /api/v1/requests/:id/strange   StrangeBody → ActionOk | ActionError (метка «Странный человек» на человеке заявки; любой вход)
  *   POST /api/v1/people/strange         PersonStrangeBody → ActionOk | ActionError (то же по ключу человека: u12, r345, p7)
  *   POST /api/v1/people/gender          PersonGenderBody → ActionOk | ActionError (пол человека по ключу; null — снова из ФИО)
@@ -426,6 +426,8 @@ export interface RequestTableFields {
 }
 
 export interface RequestItem {
+  /** Снимок открытой заявки на подбор. Даты создания и последнего возврата по Москве. */
+  cancelPreview?: { createdOn: string; returnedOn: string | null; version: string };
   eventProgramDeleted?: boolean;
   replacedByRequestId?: number;
   /** Метка «Странный человек» (на человеке заявки); null — нет. */
@@ -852,7 +854,16 @@ export interface UpdateBody {
   fields: Record<string, string>;
 }
 
-export interface BulkBody {
+export type BulkCancel =
+  | { reason: CancelReason; comment?: string }
+  | { reason: 'campaign_ended'; campaignName: string; through: string };
+
+export type BulkBody = {
+  ids: number[];
+  action: 'cancel';
+  /** Версии выбранных заявок в момент просмотра. */
+  versions: Record<string, string>;
+} & BulkCancel | {
   /** Номера заявок, не больше 100. */
   ids: number[];
   action: 'assign' | 'need-call';
@@ -867,7 +878,7 @@ export interface BulkOk {
   ok: true;
   /** Сколько заявок обработано (в том числе уже стоявших в нужном состоянии). */
   done: number;
-  /** Сколько пропущено: закрыты или не найдены. */
+  /** Сколько пропущено: закрыты, не найдены, изменились или не подходят по дате. */
   skipped: number;
 }
 

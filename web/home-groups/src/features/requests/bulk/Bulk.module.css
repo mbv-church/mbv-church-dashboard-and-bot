@@ -130,3 +130,31 @@
 .dialogFoot button {
   min-height: var(--tap);
 }
+.cancelFields,
+.cancelFields label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.cancelFields label {
+  gap: 4px;
+}
+.cancelFields .hint {
+  margin: 0;
+}
+.preview {
+  max-height: min(24vh, 200px);
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  overflow: auto;
+}
+.preview li {
+  padding: 5px 0;
+  border-top: 1px solid var(--line);
+}
+.preview small {
+  display: block;
+  color: var(--muted);
+}
