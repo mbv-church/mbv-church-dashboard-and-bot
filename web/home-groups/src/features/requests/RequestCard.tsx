@@ -1,9 +1,9 @@
 import { useCanChange } from '../../shared/access';
 import { GenderField } from '../gender/GenderField';
 import { useId, useState, type FormEvent } from 'react';
-import type { GroupBrief, GroupItem, LogEntry, RequestItem } from '@contracts';
+import type { GroupBrief, GroupItem, LogEntry, OtherItem, RequestItem } from '@contracts';
 import { BUCKET_LABEL } from '../../entities/buckets';
-import { formatDateShort, formatPhone, groupLabel, groupWhere } from '../../entities/format';
+import { formatDateFull, formatDateShort, formatPhone, groupLabel, groupWhere } from '../../entities/format';
 import { useGroups } from '../../shared/api/queries';
 import { ru } from '../../shared/i18n/ru';
 import { AgeTag, Button, Drawer, DrawerSection, GroupMarks, KeyValue, Pill, StrangeBadge, StrangeBanner, type KvRow } from '../../shared/ui';
@@ -506,6 +506,7 @@ function NeighborsNav({ n, closed }: { n: RequestNeighbors; closed: boolean }) {
 
 export function RequestCard({
   r,
+  previous = [],
   onClose,
   neighbors,
   onClosed,
@@ -513,6 +514,7 @@ export function RequestCard({
   r: RequestItem;
   onClose: () => void;
   neighbors?: RequestNeighbors;
+  previous?: (RequestItem | OtherItem)[];
   /** Заявку закрыли («Закрыть заявку…»): тот, кто показывает карточку, убирает её и оставляет итог на экране. */
   onClosed: (text: string) => void;
 }) {
@@ -587,6 +589,25 @@ export function RequestCard({
       <DrawerSection>
         <Params key={r.id} r={r} />
       </DrawerSection>
+      {r.appealNumber && (
+        <DrawerSection title={`Повторное обращение · № ${r.appealNumber}`}>
+          {previous.length ? previous.map((p) => (
+            <details key={p.id}>
+              <summary>
+                Заявка № {p.id} · {formatDateFull(p.log[0]?.at)} · {p.status}
+                {p.responsible && ` · ${p.responsible}`}
+              </summary>
+              {p.contactsHidden ? <p className={styles.note}>Подробности доступны ответственному.</p> : (
+                <ul className={styles.log}>
+                  {[...p.log].reverse().map((entry, i) => (
+                    <li key={i}>{entry.at && `${formatDateFull(entry.at)} · `}{entry.text}</li>
+                  ))}
+                </ul>
+              )}
+            </details>
+          )) : <p className={styles.note}>Предыдущие обращения сохранены в журнале этой заявки.</p>}
+        </DrawerSection>
+      )}
       <DrawerSection title={ru.requests.log}>
         {r.log.length ? (
           <ul className={styles.log}>

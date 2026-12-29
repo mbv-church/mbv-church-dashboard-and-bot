@@ -61,7 +61,7 @@ describe('Мероприятия', () => {
     await expect(call('calendar/' + day!.id + '/files', 'GET', catalyst)).resolves.toEqual([]);
   });
 
-  test('повторное участие хранит старые ответы, закрывает подбор и даёт отдельную выдачу', async () => {
+  test('повторное участие хранит старые ответы, сохраняет один открытый подбор и даёт отдельную выдачу', async () => {
     const user = await seedUser(db, { id: '90', platform: 'max' });
     const programs = new EventPrograms(db);
     const registrations = new EventRegistrations(db);
@@ -76,7 +76,10 @@ describe('Мероприятия', () => {
     const later = await registrations.bot(second.id, user, { mdgStatus: 'join', address: 'Второй адрес' });
     expect(later.number).not.toBe(first.number);
     const { rows } = await db.query('SELECT status, replaced_by_request_id FROM requests WHERE id = $1', [first.request!.id]);
-    expect(rows[0]).toMatchObject({ status: 'Аннулирована', replaced_by_request_id: later.request!.id });
+    expect(rows[0]).toMatchObject({ status: 'Новая', replaced_by_request_id: null });
+    expect(later.request).toBeNull();
+    expect((await db.query('SELECT request_id FROM request_repeats ORDER BY id')).rows.map(r => r.request_id))
+      .toEqual([first.request!.id, first.request!.id]);
     const snapshots = await db.query("SELECT answers->>'address' AS address FROM event_surveys ORDER BY submitted_at");
     expect(snapshots.rows.map((r) => r.address)).toEqual(['Первый адрес', 'Второй адрес']);
     expect(await programs.get(old.id)).toMatchObject({ archived: true, kitsIssued: 1 });
@@ -406,4 +409,36 @@ describe('Ограниченный тест рассылки', () => {
     expect(invalid.testTarget).toBeNull();
     expect(await new EventWorker(db, async () => { throw new Error('Не должен вызываться'); }, invalid, logger).claim()).toBeNull();
   });
+});
+
+test('аннулированная заявка возвращается только в той же кампании, исполненная сохраняется', async () => {
+  const user = await seedUser(db, { id: '880', platform: 'max' });
+  const programs = new EventPrograms(db);
+  const registration = new EventRegistrations(db);
+  const old = await programs.create(fields());
+  const first = await registration.bot(old.id, user, { mdgStatus: 'join' });
+  const id = first.request!.id;
+  const cancel = () => db.query("UPDATE requests SET status='Аннулирована', cancel_reason='Нет ответа', responsible='Координатор' WHERE id=$1", [id]);
+  await cancel();
+  await registration.bot(old.id, user, { mdgStatus: 'join' });
+  expect((await db.query('SELECT id,status,responsible,cancel_reason FROM requests')).rows)
+    .toEqual([{ id, status: 'В работе', responsible: 'Координатор', cancel_reason: null }]);
+  expect((await db.query('SELECT previous_reason FROM request_repeats')).rows[0].previous_reason).toBe('Нет ответа');
+  await cancel();
+  const next = await programs.create({ ...fields(), previousId: old.id, previousVersion: old.version, confirmArchive: true });
+  const second = await registration.bot(next.id, user, { mdgStatus: 'join' });
+  expect(second.request!.id).not.toBe(id);
+  await db.query("UPDATE requests SET status='Исполнена' WHERE id=$1", [second.request!.id]);
+  const third = await registration.bot(next.id, user, { mdgStatus: 'join' });
+  expect(third.request!.id).not.toBe(second.request!.id);
+  expect((await db.query('SELECT status FROM requests ORDER BY id')).rows.map(r=>r.status))
+    .toEqual(['Аннулирована', 'Исполнена', 'Новая']);
+});
+
+test('одновременные обращения создают один подбор, остальные записываются в историю', async () => {
+  const user = await seedUser(db, { id: '881', platform: 'max' });
+  const reg = new EventRegistrations(db);
+  await Promise.all([reg.joinFromMenu(user), reg.joinFromMenu(user), reg.joinFromMenu(user)]);
+  expect((await db.query('SELECT id FROM requests')).rowCount).toBe(1);
+  expect((await db.query("SELECT id FROM audit_log WHERE action='request.repeat'")).rowCount).toBe(2);
 });

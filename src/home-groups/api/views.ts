@@ -222,6 +222,8 @@ function auditText(a: AuditRow): string | null {
         : 'Отмечена обработанной';
       return `${what}${note ? ` («${note}»)` : ''} · ${a.actor}`;
     }
+    case 'request.repeat':
+      return `Повторное обращение (${String(after['source'] ?? 'анкета')})${after['reopened'] ? ' · возвращена в работу' : ''}`;
     case 'request.reopen':
       return `Возвращена в работу · ${a.actor}`;
     case 'request.data_changed': {
@@ -680,6 +682,17 @@ export function buildViewsWithPlan(
   const auditByRequest = new Map<number, AuditRow[]>();
   for (const a of input.audit ?? []) auditByRequest.set(a.entity_id, [...(auditByRequest.get(a.entity_id) ?? []), a]);
 
+  // Номер обращения определяем до фильтрации, включая аннулированные заявки.
+  const appealNumbers = new Map<number, number>();
+  const countsByPerson = new Map<string, number>();
+  for (const request of [...joinRequests].sort((a, b) => a.id - b.id)) {
+    const key = requestKey(request);
+    const repeats = auditByRequest.get(request.id)?.filter((a) => a.action === 'request.repeat').length ?? 0;
+    const count = (countsByPerson.get(key) ?? 0) + 1 + repeats;
+    countsByPerson.set(key, count);
+    if (count > 1) appealNumbers.set(request.id, count);
+  }
+
   const logOf = (r: DashboardRequest, finalBrief: GroupBrief | null): LogEntry[] => {
     const log: LogEntry[] = [{ at: validIsoDate(r.date), text: `Заявка создана (${sourceLabel(r.origin, r.source)})` }];
     const recommended = nonBlank(r.recommended);
@@ -801,6 +814,7 @@ export function buildViewsWithPlan(
     requestItems.push({
       id: r.id,
       ...(r.cancel_preview ? { cancelPreview: r.cancel_preview } : {}),
+      appealNumber: appealNumbers.get(r.id),
       ...(r.event_program_deleted ? { eventProgramDeleted: true } : {}),
       ...(r.replaced_by_request_id ? { replacedByRequestId: r.replaced_by_request_id } : {}),
       // Родственники человека заявки — из «Людей» ниже (миграция 071), когда собраны все люди.

@@ -394,7 +394,7 @@ export function handleUpdate({
       return awaitLeaderName(update.text, draft);
 
     case 'summary':
-      return awaitConfirm(update, draft, alreadyOpen, leadBlock);
+      return awaitConfirm(update, draft, leadBlock);
 
     case 'await_question':
       return awaitQuestion(update, draft);
@@ -642,7 +642,6 @@ function handleFollowUp(
 function awaitConfirm(
   update: IncomingUpdate,
   draft: Draft,
-  alreadyOpen: (t: RequestType) => boolean,
   leadBlock: LeadBlock,
 ): FsmResult {
   if (update.kind === 'callback' && update.data === CB.redo) {
@@ -666,7 +665,7 @@ function awaitConfirm(
   // общую с ручной регистрацией из дашборда.
   const offersGroup = draft.mdgStatus === 'open' || draft.mdgStatus === 'home';
   const requestType = mdgRequestType(draft.mdgStatus);
-  if (requestType && !(requestType === 'join_group' && alreadyOpen('join_group'))) {
+  if (requestType) {
     effects.push({ kind: 'create_request', type: requestType });
   }
 

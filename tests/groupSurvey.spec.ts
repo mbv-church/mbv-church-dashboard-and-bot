@@ -125,6 +125,7 @@ test('повторная анкета MAX сохраняет ответ отде
     .toEqual({profession:null,transport:null});
   const all = await repo.forDashboard();
   expect(all.find(r=>r.id===old.id)?.responsible).toBe(fio);
-  expect(all.find(r=>r.id!==old.id)).toMatchObject({profile_review:true,fio,age:'40-55',address:'Невский проспект',
+  expect(all).toHaveLength(1);
+  expect(all.find(r=>r.id===old.id)).toMatchObject({profile_review:true,fio,age:'40-55',address:'Невский проспект',
     raw:{fio:'Тест Тестович',age:'25-40',address:'Улица Садовая'}});
 });

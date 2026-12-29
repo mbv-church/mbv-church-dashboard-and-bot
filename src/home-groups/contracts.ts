@@ -428,6 +428,8 @@ export interface RequestTableFields {
 export interface RequestItem {
   /** Снимок открытой заявки на подбор. Даты создания и последнего возврата по Москве. */
   cancelPreview?: { createdOn: string; returnedOn: string | null; version: string };
+  /** Сколько раз человек обратился за подбором к моменту этой заявки. */
+  appealNumber?: number;
   eventProgramDeleted?: boolean;
   replacedByRequestId?: number;
   /** Метка «Странный человек» (на человеке заявки); null — нет. */

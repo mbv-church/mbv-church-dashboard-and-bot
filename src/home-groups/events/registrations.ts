@@ -1,3 +1,4 @@
+import { reuseJoin } from '../repeatJoin.js';
 import { hasStreet } from '../../core/street.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
@@ -68,6 +69,14 @@ async function register(client: PoolClient, program: string, user: number, draft
         'INSERT INTO event_surveys (registration_id, schema_version, source, answers) VALUES ($1,1,$2,$3)', [prior.id, source, JSON.stringify(draft)],
       );
     }
+    if (draft.mdgStatus === 'join') {
+      const priorId = await reuseJoin(client, { user, person: null, program, actor: source, source: source === 'bot' ? 'бот' : 'стойка', answers: draft });
+      if (!priorId) {
+        const request = await new RequestsRepo(client).create(user, 'join_group', undefined, source === 'manual' ? 'ui' : 'бот',
+          { program, registration: prior.id }, 'join');
+        return { id: user, number: prior.registration_no, request, created: false };
+      }
+    }
     return { id: user, number: prior.registration_no, request: null, created: false };
   }
 
@@ -83,15 +92,19 @@ async function register(client: PoolClient, program: string, user: number, draft
   );
   const type = mdgRequestType(draft.mdgStatus);
   const requests = new RequestsRepo(client);
+  if (type === 'join_group') {
+    const priorId = await reuseJoin(client, { user, person: null, program, actor: source, source: source === 'bot' ? 'бот' : 'стойка', answers: draft });
+    if (priorId) return { id: user, number, request: null, created: true };
+  }
   const request = type ? await requests.create(user, type, undefined, source === 'manual' ? 'ui' : 'бот', { program, registration: id }) : null;
-  if (request && (type === 'join_group' || type === 'lead_group')) {
+  if (request && type === 'lead_group') {
     await client.query(
       `UPDATE requests SET status = 'Аннулирована', cancel_reason = 'Заменена новой заявкой',
          replaced_by_request_id = $2, handled_by = 'кампания', handled_at = now()
        WHERE user_id = $1 AND id <> $2 AND type = $4 AND archived_at IS NULL
          AND status NOT IN ('Исполнена', 'Аннулирована') AND event_program_id IS DISTINCT FROM $3
-         AND ($4 = 'join_group' OR EXISTS (SELECT 1 FROM event_surveys s
-           WHERE s.registration_id = requests.event_registration_id AND s.answers->>'mdgStatus' = $5))`,
+         AND EXISTS (SELECT 1 FROM event_surveys s
+           WHERE s.registration_id = requests.event_registration_id AND s.answers->>'mdgStatus' = $5)`,
       [user, request.id, program, type, draft.mdgStatus],
     );
   }
@@ -303,14 +316,22 @@ export class EventRegistrations {
       }
 
       const intent = requestIntent(input, answers);
-      const request = intent ? await new RequestsRepo(client).create(
+      const requests = new RequestsRepo(client);
+      const priorId = intent === 'join' ? await reuseJoin(client, {
+        user: userId, person: personId, program: campaign?.id ?? null,
+        actor: input.source === 'manual' ? input.actor : 'бот',
+        source: input.submissionKey.startsWith('web:') || input.submissionKey.startsWith('mail:') ? 'анкета' :
+          input.source === 'manual' ? 'стойка' : 'бот',
+        answers,
+      }) : null;
+      const request = priorId ? await requests.findById(priorId) : intent ? await requests.create(
         userId, intent === 'join' ? 'join_group' : 'lead_group', intent === 'join' ? input.groupName : undefined,
         input.source === 'manual' ? 'ui' : 'бот', event, intent, personId,
       ) : null;
       if (request) {
         const { fio, phone, age, location, address, schedule } = answers;
-        await client.query('UPDATE requests SET intake_snapshot=$2 WHERE id=$1',
-          [request.id, JSON.stringify(input.source === 'manual' ? input.form : { fio, phone, age, location, address, schedule })]);
+        await client.query('UPDATE requests SET intake_snapshot=$2, intake_intent=coalesce(intake_intent,$3) WHERE id=$1',
+          [request.id, JSON.stringify(input.source === 'manual' ? input.form : { fio, phone, age, location, address, schedule }), intent]);
       }
       if (input.source === 'manual') {
         await client.query(
@@ -327,6 +348,14 @@ export class EventRegistrations {
       return { ...result, request };
     };
     return transaction ? run(transaction) : eventTransaction(this.db, run);
+  }
+
+  async joinFromMenu(user: number, text?: string) {
+    return eventTransaction(this.db, async (client) => {
+      const owner = await canonicalEventUser(client, user);
+      const priorId = await reuseJoin(client, { user: owner, person: null, program: null, actor: 'бот', source: 'бот', answers: { text } });
+      return priorId ? null : new RequestsRepo(client).create(owner, 'join_group', text);
+    });
   }
 
   async bot(program: string, user: number, draft: Draft) {
