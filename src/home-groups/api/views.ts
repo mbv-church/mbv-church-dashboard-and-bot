@@ -996,8 +996,11 @@ export function buildViewsWithPlan(
   });
   const otherOpen = otherAll.filter((r) => otherState(r) === 'open').map(otherItem)
     .sort((a, b) => Number(b.callback) - Number(a.callback) || (b.waitingDays ?? -1) - (a.waitingDays ?? -1) || a.id - b.id);
-  const otherClosed = otherAll.filter((r) => otherState(r) !== 'open').map(otherItem)
+  // Аннулированные заявки на подбор всегда доступны для возврата в работу.
+  const archivedOthers = otherAll.filter((r) => r.type !== 'join_group' && otherState(r) !== 'open')
     .sort((a, b) => b.id - a.id).slice(0, OTHER_CLOSED_LIMIT);
+  const otherClosed = [...archivedOthers, ...otherAll.filter((r) => r.type === 'join_group')]
+    .sort((a, b) => b.id - a.id).map(otherItem);
 
   requestItems.sort((a, b) =>
     (BUCKET_ORDER[a.bucket] ?? 99) - (BUCKET_ORDER[b.bucket] ?? 99)
