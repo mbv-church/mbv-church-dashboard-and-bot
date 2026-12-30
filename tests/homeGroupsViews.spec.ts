@@ -1519,7 +1519,7 @@ describe('остальные обращения', () => {
     expect(views.requests.others).toMatchObject([{ id: 1, state: 'cancelled', cancelReason: 'Дубль заявки' }]);
   });
 
-  test('открытые идут первыми: сначала те, кому надо перезвонить, потом давно ждущие; закрытых не больше двухсот', () => {
+  test('открытые идут первыми: сначала те, кому надо перезвонить, потом давно ждущие; лимит закрытых не скрывает аннулированные заявки на подбор', () => {
     const closed = Array.from({ length: 250 }, (_, i) => request({ id: 1000 + i, type: 'question', status: 'Исполнена' }));
     const { views } = build({
       requests: [
@@ -1527,10 +1527,12 @@ describe('остальные обращения', () => {
         request({ id: 2, type: 'question', date: '2026-09-01' }),
         request({ id: 3, type: 'question', date: '2026-10-09', callback: true }),
         ...closed,
+        request({ id: 4, type: 'join_group', status: 'Аннулирована' }),
       ],
     });
     expect(views.requests.others.slice(0, 3).map((o) => o.id)).toEqual([3, 2, 1]);
-    expect(views.requests.others).toHaveLength(3 + 200);
+    expect(views.requests.others).toHaveLength(3 + 200 + 1);
+    expect(views.requests.others.at(-1)).toMatchObject({ id: 4, state: 'cancelled' });
     expect(views.requests.others.at(3)!.id).toBe(1249);
   });
 

@@ -327,7 +327,10 @@ export class Router {
             break;
           }
           case 'create_request': {
-            const request = await this.deps.requests.create(user.id, effect.type, effect.text);
+            const request = effect.type === 'join_group'
+              ? await new EventRegistrations(this.deps.db).joinFromMenu(profileId, effect.text)
+              : await this.deps.requests.create(user.id, effect.type, effect.text);
+            if (!request) break;
             created.push(request);
             this.deps.logger.info(
               { userId: user.id, effectKind: effect.kind, effectType: effect.type, requestId: request.id },

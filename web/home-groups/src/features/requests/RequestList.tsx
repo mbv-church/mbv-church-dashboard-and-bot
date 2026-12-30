@@ -110,6 +110,7 @@ export function RequestList({ items, selectedId, onSelect, selection }: RequestL
                   {r.fio}
                 </button>
                 <StrangeBadge mark={r.strange} />
+                {r.appealNumber && <Pill tone="plain">Повторная · {r.appealNumber}</Pill>}
                 {/* Закрытым незачем: пол нужен для подбора. */}
                 {r.gender.value === null && r.bucket !== 'done' && r.bucket !== 'cancelled' && <Pill tone="warn">{ru.gender.filterMissing}</Pill>}
                 {r.botNotices?.some(noticeNeedsAttention) && <Pill tone="warn">{ru.requests.bot.attention}</Pill>}

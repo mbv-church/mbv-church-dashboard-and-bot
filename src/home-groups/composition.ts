@@ -205,7 +205,7 @@ export function composeService(db: Pool, engine: PlanEngineApi, opts: ComposeOpt
   // Район и метро группы по адресу при сохранении — тем же ключом и в тот же кэш координат, что фоновое заполнение.
   const locate = createLocator({ currentKey: () => geocoderConfig.currentKey(), store: geocodeCache, invalidate: () => views.invalidate() });
   const creator = createRecordCreator({
-    dashboardRequest: (input, decision) => new EventRegistrations(db).dashboardRequest(input, decision),
+    dashboardRequest: (input, decision, actor) => new EventRegistrations(db).submitDashboardRequest(input, decision, actor),
     requests: requestsRepo, groups: new GroupsRepo(db), persons: new MembersRepo(db), directions: new GroupDirectionsRepo(db), audit: new AuditRepo(db), notify, locate });
   const registrar = createRegistrar({ db, users: new UsersRepo(db), requests: requestsRepo, audit: new AuditRepo(db), notify });
   const reconciler = createReconciler({ load, placement });

@@ -1,3 +1,4 @@
+import { composeService, engine } from '../src/home-groups/composition.js';
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
@@ -124,4 +125,16 @@ test('бот запрашивает сверку на первой регист�
   await expect(service.intake({ source: 'bot', userId: id, draft: { fio: input.fio, phone: input.phone },
     intent: 'join', expectedCampaign: null, submissionKey: randomUUID() })).rejects.toMatchObject({ status: 409 });
   expect((await db.query('SELECT id FROM requests')).rowCount).toBe(0);
+});
+
+test('повторное обращение через создание заявки сохраняет оба комментария и не создаёт дубль', async () => {
+  const first = await service.dashboardRequest({ ...input, note: 'Первый', extra: 'А', responsible: 'Координатор' });
+  const second = await service.submitDashboardRequest({ ...input, note: 'Второй', extra: 'Б' }, undefined, 'оператор');
+  expect(second).toEqual({ id: first, repeated: true });
+  const { requests } = await composeService(db, engine, { defaultCapacity: 10, ttlMs: 0 }).views();
+  expect(requests.items).toHaveLength(1);
+  expect(requests.items[0]?.appealNumber).toBe(2);
+  expect(requests.items[0]?.log.map(entry => entry.text)).toContain('Повторное обращение (координатор)');
+  expect((await db.query('SELECT note,extra,responsible FROM requests')).rows)
+    .toEqual([{note:'Первый\nВторой', extra:'А\nБ', responsible:'Координатор'}]);
 });

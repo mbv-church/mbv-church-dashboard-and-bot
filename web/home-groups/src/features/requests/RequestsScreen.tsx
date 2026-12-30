@@ -179,6 +179,9 @@ function WaitingContent({
         selected ? (
           <RequestCard
             r={selected}
+            previous={[...data.items, ...data.others.filter((o) => o.type === 'join_group')]
+              .filter((r) => r.personKey === selected.personKey && r.id < selected.id)
+              .sort((a, b) => b.id - a.id)}
             onClose={nav.closeRequest}
             neighbors={neighbors}
             onClosed={(text) => {

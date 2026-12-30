@@ -67,7 +67,7 @@ export const MEMBER_NO_GROUP =
 export const NO_DISTRICT = 'Не указан';
 
 export function createRecordCreator(deps: {
-  dashboardRequest?: EventRegistrations['dashboardRequest'];
+  dashboardRequest?: EventRegistrations['submitDashboardRequest'];
   requests: Pick<RequestsRepo, 'createFromDashboard' | 'findById'>;
   groups: Pick<GroupsRepo, 'create' | 'requestLinkState' | 'linkToRequest' | 'archive' | 'personName' | 'setLinksIfEmpty' | 'hasLeaderLink' | 'personFromRequest' | 'personPhone'>;
   /** Карточки в «Людях» для ведущего и соведущего, вписанных в форму от руки. */
@@ -105,9 +105,13 @@ export function createRecordCreator(deps: {
       let id: number;
       const decision = decisionFrom(form);
       try {
-        id = deps.dashboardRequest
-          ? await deps.dashboardRequest(parsed.value, decision)
-          : await deps.requests.createFromDashboard(parsed.value);
+        if (deps.dashboardRequest) {
+          const result = await deps.dashboardRequest(parsed.value, decision, actor);
+          id = result.id;
+          if (result.repeated) return { ok: true, id };
+        } else {
+          id = await deps.requests.createFromDashboard(parsed.value);
+        }
       } catch (error) {
         if (!(error instanceof EventError)) throw error;
         return { ok: false, error: 'conflict', message: error.message,

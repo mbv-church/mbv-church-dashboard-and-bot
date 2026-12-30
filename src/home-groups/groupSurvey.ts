@@ -156,7 +156,10 @@ export function groupSurvey(db: Pool, pilot = process.env.GROUP_SURVEY_PILOT) {
             if (!person) await client.query('UPDATE users SET consent_at=coalesce(consent_at,now()) WHERE id=$1',[id]);
           } else await client.query('DELETE FROM group_web_access WHERE token_hash=$1',[hash]);
           await client.query(`INSERT INTO group_questionnaires(request_id,user_id,intent,token_hash,max_actor,person_id,email_verified_at,consent_at)
-             VALUES ($1,$2,$3,$4,$5,$6,CASE WHEN $7 THEN now() END,now())`,[result.request.id,person?null:id,intent,hash,row.max_actor,person?id:null,mail]);
+             VALUES ($1,$2,$3,$4,$5,$6,CASE WHEN $7 THEN now() END,now())
+             ON CONFLICT (request_id) DO UPDATE SET token_hash=excluded.token_hash, max_actor=excluded.max_actor,
+               email_verified_at=excluded.email_verified_at,consent_at=now(),expires_at=excluded.expires_at,
+               answers=NULL,submitted_at=NULL,fields=NULL,transport=NULL`,[result.request.id,person?null:id,intent,hash,row.max_actor,person?id:null,mail]);
           if (receipt && result.number) receipt.number=result.number;
         }
         const pref = person ? await saveMaterialEmail(client,'p'+id,contact) : await savePreference(client,id,via,contact);

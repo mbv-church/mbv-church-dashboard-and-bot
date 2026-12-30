@@ -428,6 +428,8 @@ export interface RequestTableFields {
 export interface RequestItem {
   /** Снимок открытой заявки на подбор. Даты создания и последнего возврата по Москве. */
   cancelPreview?: { createdOn: string; returnedOn: string | null; version: string };
+  /** Сколько раз человек обратился за подбором к моменту этой заявки. */
+  appealNumber?: number;
   eventProgramDeleted?: boolean;
   replacedByRequestId?: number;
   /** Метка «Странный человек» (на человеке заявки); null — нет. */
@@ -1243,7 +1245,7 @@ export interface RequestsView {
   /** Без отказов; порядок — как показывать: перезвонить, готово, нужна помощь, утверждено. */
   items: RequestItem[];
   counters: Counters;
-  /** Остальные обращения: открытые сверху (звонок, потом давно ждущие), закрытых не больше 200. */
+  /** Остальные обращения: открытые сверху (звонок, потом давно ждущие), все аннулированные заявки на подбор и до 200 прочих закрытых. */
   others: OtherItem[];
 }
 
