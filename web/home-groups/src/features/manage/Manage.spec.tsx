@@ -1028,3 +1028,25 @@ describe('«Работает только в кампанию» вместо с�
     expect(row).toHaveTextContent('Да');
   });
 });
+
+test('закрытие группы предлагает повторный подбор без заранее отмеченных участников', async () => {
+  const members = ['Алла', 'Борис'].map((fio, i) => ({
+    kind: 'manual' as const, id: i + 1, fio, phone: null, note: null, date: null, alsoIn: [], strange: null,
+    personKey: 'p' + (i + 1), membershipKey: 'm' + (i + 1) + 'p0',
+  }));
+  const fetchMock = stubFetchWithFixtures({
+    groups: () => json(groupsWith(1, { members })),
+    'groups/1/update': () => json({ ok: true }),
+  });
+  const user = userEvent.setup();
+  const { dialog } = await openGroupEdit(user, 1);
+  const form = within(dialog);
+  await user.selectOptions(form.getByRole('combobox', { name: 'Статус' }), 'Закрыта');
+  expect(form.getByRole('checkbox', { name: 'Алла' })).not.toBeChecked();
+  await user.click(form.getByRole('checkbox', { name: 'Борис' }));
+  await user.click(saveButton(dialog));
+  await waitFor(() => expect(posts(fetchMock)).toHaveLength(1));
+  expect(posts(fetchMock)[0]?.body).toEqual({ fields: { status: 'Закрыта' }, closure: [
+    { key: 'p1', version: 'm1p0', match: false }, { key: 'p2', version: 'm2p0', match: true },
+  ] });
+});

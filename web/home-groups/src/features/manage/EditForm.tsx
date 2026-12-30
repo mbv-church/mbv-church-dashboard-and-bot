@@ -55,11 +55,17 @@ export function EditForm({ spec: given, path, onClose, onSaved, onBusyChange, re
   }, [busy]);
 
   const changes = changedFields(spec, values);
-  const requestBody = spec.buildBody?.(changes) ?? { fields: changes };
+  const [rematch, setRematch] = useState<string[]>([]);
+  const closing = changes['status'] === 'Закрыта' ? spec.roster : undefined;
+  const requestBody = closing ? {
+    fields: changes,
+    closure: closing.map(m => ({ key: m.personKey, version: m.membershipKey, match: rematch.includes(m.personKey) })),
+  } : spec.buildBody?.(changes) ?? { fields: changes };
   const blank = blankRequired(spec, values);
   const canSave = Object.keys(changes).length > 0 && blank.length === 0;
 
   const change = (name: string, value: string) => {
+    if (name === 'status') setRematch([]);
     const extra = spec.fields.find((f) => f.name === name)?.onSet?.(value) ?? {};
     setValues((v) => ({ ...v, [name]: value, ...extra }));
     setError(null);
@@ -259,6 +265,22 @@ export function EditForm({ spec: given, path, onClose, onSaved, onBusyChange, re
   return (
     <form onSubmit={(e) => void submit(e)} noValidate>
       <div className={styles.grid}>{spec.fields.map(renderField)}</div>
+      {closing && closing.length > 0 && (
+        <fieldset className={styles.multi} disabled={busy}>
+          <legend>Кому подобрать другую группу?</legend>
+          <p className={styles.note}>Участие в этой группе завершится у всех. Отметьте тех, кому нужен подбор.
+            Если заявка уже в работе, она сохранится. Другие группы и роли ведущих останутся без изменений.</p>
+          {closing.map(m => (
+            <label className={styles.check} key={m.personKey}>
+              <input type="checkbox" checked={rematch.includes(m.personKey)}
+                onChange={() => setRematch(keys => keys.includes(m.personKey)
+                  ? keys.filter(k => k !== m.personKey) : [...keys, m.personKey])} />
+              {m.fio}
+            </label>
+          ))}
+          <p className={styles.note}>Выбрано для подбора {rematch.length} из {closing.length}</p>
+        </fieldset>
+      )}
       {spec.note && <p className={styles.note}>{spec.note}</p>}
       {error && (
         <p className={styles.formError} role="alert">

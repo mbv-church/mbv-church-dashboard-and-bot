@@ -1,4 +1,4 @@
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import type { GroupStatus } from '../../core/groups.js';
 
 /** Откуда взялась запись о группе. Видно в дашборде и определяет, что можно удалить. */
@@ -255,8 +255,8 @@ export class GroupsRepo {
    * из выгрузки: импорт перезаливает всё, что помечено «таблица», и иначе затёр бы правку.
    * Убранную запись правка не поднимает — для этого её надо сначала вернуть.
    */
-  async update(id: number, input: GroupInput): Promise<GroupRow | null> {
-    const { rows } = await this.db.query<GroupRow>(
+  async update(id: number, input: GroupInput, tx?: PoolClient): Promise<GroupRow | null> {
+    const { rows } = await (tx ?? this.db).query<GroupRow>(
       `WITH upd AS (
          UPDATE groups SET
            no = $2, leader = $3, open_to_new = $4, phone = $5, phones = $6, age = $7,
@@ -318,7 +318,7 @@ export class GroupsRepo {
     if (!row) return null;
     // Номер могли поменять на совпадающий с уже зарегистрированным участником —
     // пересчитываем, но только в сторону «да» (см. syncCampaignRegistered).
-    return (await this.syncCampaignRegistered(row.id)) ?? row;
+    return (await this.syncCampaignRegistered(row.id, tx)) ?? row;
   }
 
   /** Одна живая (не убранная) группа по номеру. */
@@ -494,8 +494,8 @@ export class GroupsRepo {
    * не совпал ли её номер с уже завершённой регистрацией участника (например,
    * ведущего выбрали из подбора зарегистрированных). Тоже только включает.
    */
-  private async syncCampaignRegistered(id: number): Promise<GroupRow | null> {
-    const { rows } = await this.db.query<GroupRow>(
+  private async syncCampaignRegistered(id: number, tx?: PoolClient): Promise<GroupRow | null> {
+    const { rows } = await (tx ?? this.db).query<GroupRow>(
       `WITH upd AS (
          UPDATE groups g SET campaign_registered = true
           WHERE g.id = $1 AND g.campaign_registered = false

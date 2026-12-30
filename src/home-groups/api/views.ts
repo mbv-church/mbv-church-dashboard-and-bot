@@ -228,6 +228,8 @@ function auditText(a: AuditRow): string | null {
         : 'Отмечена обработанной';
       return `${what}${note ? ` («${note}»)` : ''} · ${a.actor}`;
     }
+    case 'request.from_closed_group':
+      return `Подбор после закрытия группы ${String(after['code'])} · ${a.actor}`;
     case 'request.repeat':
       return `Повторное обращение (${String(after['source'] ?? 'анкета')})${after['reopened'] ? ' · возвращена в работу' : ''}`;
     case 'request.reopen':
