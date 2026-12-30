@@ -1182,3 +1182,13 @@
 .mapBlock {
   margin: 8px 0;
 }
+
+.memberships {
+  border: 0;
+  padding: 0;
+  margin: 1rem 0;
+  min-width: 0;
+}
+.memberships legend { font-weight: 600; padding: 0; }
+.memberships label { display: flex; align-items: center; gap: 0.6rem; padding: 0.55rem 0; cursor: pointer; }
+.memberships input { width: 1.15rem; height: 1.15rem; flex-shrink: 0; margin: 0; }

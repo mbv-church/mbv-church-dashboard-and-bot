@@ -201,6 +201,8 @@ const CREATE_PATH = /^\/api\/v1\/(requests|groups|people|coordinators)\/create$/
 const MANAGE_PATH = /^\/api\/v1\/(groups|coordinators|people)\/(\d{1,15})\/(update|delete)$/;
 /** Страница для регистрации на месте (волонтёры у стойки): открывается тем же интерфейсом, но показывает только форму. */
 const REGISTRATION_PATH = '/registration';
+/** Повторный подбор для человека из действующего состава. */
+const PLACEMENT_START_PATH = /^\/api\/v1\/people\/([up]\d{1,15})\/placement$/;
 /** Состав группы: добавить человека (`POST /groups/5/members/create`) и править или убрать строку (`POST /members/9/update`). */
 const MEMBER_ADD_PATH = /^\/api\/v1\/groups\/(\d{1,15})\/members\/create$/;
 const MEMBER_PATH = /^\/api\/v1\/members\/(\d{1,15})\/(update|delete)$/;
@@ -1097,6 +1099,19 @@ export function createHomeGroupsServer(deps: HomeGroupsDeps) {
     if (settingsPost) { await handleSettingsPost(req, res, settingsPost[1]!, sid); return; }
     const create = req.method === 'POST' ? CREATE_PATH.exec(path) : null;
     if (create) { await handleCreate(req, res, create[1]!, sid); return; }
+    const startPlacement = req.method === 'POST' ? PLACEMENT_START_PATH.exec(path) : null;
+    if (startPlacement) {
+      const call = await readAuthedJson(req, res, sid);
+      if (!call) return;
+      const outcome = await deps.members.startPlacement(startPlacement[1]!, call.actor);
+      if (!outcome.ok) {
+        sendJson(res, ACTION_STATUS[outcome.error], { error: outcome.error, message: outcome.message } satisfies ActionError);
+        return;
+      }
+      deps.invalidateViews();
+      sendJson(res, 200, outcome);
+      return;
+    }
     const memberAdd = req.method === 'POST' ? MEMBER_ADD_PATH.exec(path) : null;
     if (memberAdd) { await handleMember(req, res, 'add', Number(memberAdd[1]), sid); return; }
     const memberEdit = req.method === 'POST' ? MEMBER_PATH.exec(path) : null;

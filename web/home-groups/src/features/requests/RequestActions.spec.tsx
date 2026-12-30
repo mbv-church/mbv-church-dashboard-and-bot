@@ -48,6 +48,46 @@ async function openCard(id: number, query = '') {
 }
 
 describe('«Заявки»: утверждение', () => {
+  const participations = [
+    { groupId: 101, code:'ДГ-0101', leader:'Андрей', membershipKey:'m0p1', since:null },
+    { groupId: 102, code:'ДГ-0102', leader:'Олег', membershipKey:'m2p0', since:null },
+  ];
+
+  test('при утверждении все прежние участия по умолчанию сохраняются', async () => {
+    const group = mainGroup(1);
+    const fetchMock = stubFetchWithFixtures({
+      requests: () => json(viewWith(1, {participations})), 'requests/1/approve':ok,
+    });
+    const user = userEvent.setup();
+    const card = await openCard(1);
+    await user.click(within(card).getByRole('button', {name:`Утвердить в группу ${group.code}`}));
+    const confirm = await screen.findByRole('dialog', {name:'Участие в других группах'});
+    expect(posts(fetchMock)).toHaveLength(0);
+    for (const box of within(confirm).getAllByRole('checkbox')) expect(box).not.toBeChecked();
+    await user.click(within(confirm).getByRole('button', {name:'Утвердить без выхода'}));
+    expect(posts(fetchMock).map(p => p.body)).toEqual([{groupId:group.id}]);
+  });
+
+  test('перевод завершает только выбранное участие и сохраняет выбор после предупреждения о местах', async () => {
+    const group = mainGroup(1);
+    let calls = 0;
+    const fetchMock = stubFetchWithFixtures({
+      requests: () => json(viewWith(1, {participations})),
+      'requests/1/approve': () => ++calls === 1 ? json({error:'group_full'},409) : ok(),
+    });
+    const user = userEvent.setup();
+    const card = await openCard(1);
+    await user.click(within(card).getByRole('button', {name:`Утвердить в группу ${group.code}`}));
+    const confirm = await screen.findByRole('dialog', {name:'Участие в других группах'});
+    await user.click(within(confirm).getByRole('checkbox',{name:/ДГ-0101/}));
+    await user.click(within(confirm).getByRole('button',{name:'Подтвердить перевод'}));
+    const full = await screen.findByRole('dialog', {name:'Нет мест в группе'});
+    expect(full).toHaveTextContent('ДГ-0101');
+    await user.click(within(full).getByRole('button',{name:'Утвердить всё равно'}));
+    const expected = {groupId:group.id,endMemberships:[{groupId:101,membershipKey:'m0p1'}]};
+    expect(posts(fetchMock).map(p => p.body)).toEqual([expected,{...expected,force:true}]);
+  });
+
   test('«Утвердить» шлёт POST с группой предложения, подтверждает и обновляет список заявок', async () => {
     const group = mainGroup(1);
     let approved = false;

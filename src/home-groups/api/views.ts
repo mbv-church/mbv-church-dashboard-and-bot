@@ -174,8 +174,13 @@ const CALL_RESULT_TEXT: Record<string, string> = {
 function auditText(a: AuditRow): string | null {
   const after = a.after ?? {};
   switch (a.action) {
-    case 'request.approve':
-      return `Утверждено: ${String(after['final_group'] ?? '—')} · ${a.actor}`;
+    case 'request.transfer_start':
+      return `Начат повторный подбор · ${a.actor}`;
+    case 'request.approve': {
+      const ended = after['ended_groups'];
+      const from = Array.isArray(ended) ? ' · Выход из ' + ended.map((id) => groupCode(Number(id))).join(', ') : '';
+      return `Утверждено: ${String(after['final_group'] ?? '—')}${from} · ${a.actor}`;
+    }
     case 'request.reject': {
       const id = Number(after['rejected_group_id']);
       const reason = REJECT_REASON_TEXT[String(after['reason'])] ?? String(after['reason'] ?? '');

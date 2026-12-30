@@ -17,6 +17,7 @@
  *   GET /api/v1/people        → PeopleView
  *   GET /api/v1/coordinators  → CoordinatorsView
  *
+ *   POST /api/v1/people/:personKey/placement  {} → { ok: true, requestId: number } | ActionError
  *   POST /api/v1/requests/:id/approve   ApproveBody   → ActionOk | ActionError
  *   POST /api/v1/requests/:id/choose    ChooseBody    → ActionOk | ActionError («Выбрать»: группа — основным предложением)
  *   POST /api/v1/requests/:id/reject    RejectBody    → ActionOk | ActionError
@@ -1266,6 +1267,8 @@ export type RejectReason = 'time' | 'far' | 'age' | 'declined' | 'other';
 
 /** Утвердить: человек считается распределённым только после этого. */
 export interface ApproveBody {
+  /** Только явно выбранные координатором участия. Повторное вступление меняет ключ. */
+  endMemberships?: { groupId: number; membershipKey: string }[];
   /** Группа, в которую утверждаем: предложенная или выбранная вручную («Другая группа»). */
   groupId: number;
   /** Утвердить, даже если в группе нет свободных мест (интерфейс спрашивает подтверждение). */
@@ -1425,6 +1428,7 @@ export interface GroupMember {
 
 /** Добавить человека в состав: выбрать из справочника (`personKey`) ИЛИ внести нового (`newPerson`) — карточка появится в «Людях». */
 export interface MemberAddBody {
+  moveFrom?: { groupId: number; membershipKey: string };
   personKey?: string;
   /** Новая карточка: те же поля, что у формы правки человека (см. `PersonItem`). */
   newPerson?: {

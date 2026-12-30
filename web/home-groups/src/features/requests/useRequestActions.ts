@@ -9,7 +9,8 @@ import { ru } from '../../shared/i18n/ru';
 export type ActionDialog =
   | { requestId: number; kind: 'pick' }
   | { requestId: number; kind: 'reject'; group: GroupBrief }
-  | { requestId: number; kind: 'full'; group: GroupBrief }
+  | { requestId: number; kind: 'full'; group: GroupBrief; selected?: ApproveBody['endMemberships'] }
+  | { requestId: number; kind: 'transfer'; group: GroupBrief; force: boolean }
   /** Подтверждение для запасного варианта: он не главный, и случайный клик по нему не должен распределять человека. */
   | { requestId: number; kind: 'confirm'; group: GroupBrief }
   /** Человек отмечен «странным»: обычная группа ему не подходит, поэтому перед утверждением спрашиваем ещё раз. */
@@ -35,6 +36,8 @@ export function actionErrorText(error: unknown): string {
   switch (error.code) {
     case 'already_closed':
       return `${a.errorClosed}. ${a.errorClosedHint}`;
+    case 'conflict':
+      return 'Состав групп изменился. Проверьте его и подтвердите заново.';
     case 'group_unavailable':
       return a.errorUnavailable;
     case 'no_responsible':
@@ -71,6 +74,7 @@ export function useRequestActions(r: RequestItem) {
       queryClient.invalidateQueries({ queryKey: queryKeys.requests }),
       queryClient.invalidateQueries({ queryKey: queryKeys.today }),
       queryClient.invalidateQueries({ queryKey: queryKeys.groups }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.people }),
     ]);
 
   /**
@@ -100,7 +104,7 @@ export function useRequestActions(r: RequestItem) {
       // «Нет мест» — не ошибка, а вопрос: его задаёт отдельное окно.
       if (code !== 'group_full') setNotice({ requestId: r.id, kind: 'error', text: actionErrorText(e) });
       // Заявку закрыли без нас: список устарел, показываем актуальный.
-      if (code === 'already_closed') await refresh();
+      if (code === 'already_closed' || code === 'conflict') await refresh();
       return { ok: false, code };
     } finally {
       inFlight.current = false;
@@ -119,16 +123,22 @@ export function useRequestActions(r: RequestItem) {
    * «странного человека». Заявку с меткой в любую группу сначала подтверждаем окном: все пути утверждения (основная
    * кнопка, запасной вариант, «Другая группа») сходятся здесь, поэтому проверка стоит в одном месте.
    */
-  async function approve(group: GroupBrief, force = false, confirmed = false) {
+  async function approve(group: GroupBrief, force = false, confirmed = false, selected?: ApproveBody['endMemberships']) {
     if (r.strange && !confirmed) {
       setNotice(null);
       setDialog({ requestId: r.id, kind: 'strange', group, force });
       return;
     }
+    if (!selected && r.participations?.some((m) => m.groupId !== group.id)) {
+      setNotice(null);
+      setDialog({ requestId: r.id, kind: 'transfer', group, force });
+      return;
+    }
     const body: ApproveBody = force ? { groupId: group.id, force: true } : { groupId: group.id };
+    if (selected?.length) body.endMemberships = selected;
     const out = await run('approve', body, ru.requests.act.approved(group.code));
-    if (out.ok || out.code === 'already_closed') setDialog(null);
-    else if (out.code === 'group_full') setDialog({ requestId: r.id, kind: 'full', group });
+    if (out.ok || out.code === 'already_closed' || out.code === 'conflict') setDialog(null);
+    else if (out.code === 'group_full') setDialog({ requestId: r.id, kind: 'full', group, selected });
   }
 
   /** «Выбрать»: группа встаёт наверх карточки основным предложением, окно закрывается — утверждает обычная «Утвердить». */

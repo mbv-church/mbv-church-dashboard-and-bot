@@ -113,7 +113,6 @@ describe('карточка человека: «Сменить» группу', (
   test('участник, внесённый вручную: встаёт в новую группу (поиск по номеру), из прежней строка состава убирается', async () => {
     const fetchMock = stubFetchWithFixtures({
       'groups/3/members/create': () => json({ ok: true, id: 99, personKey: 'u1' }),
-      'members/1/delete': () => json({ ok: true }),
     });
     const user = userEvent.setup();
     // Дарья Ефимова (u1) внесена вручную в ДГ-0012 (строка состава 1).
@@ -126,8 +125,7 @@ describe('карточка человека: «Сменить» группу', (
     await user.click(within(dialog).getByRole('button', { name: 'Перевести' }));
     await waitFor(() =>
       expect(posts(fetchMock)).toEqual([
-        { path: 'groups/3/members/create', body: { personKey: 'u1' } },
-        { path: 'members/1/delete', body: {} },
+        { path: 'groups/3/members/create', body: { personKey: 'u1', moveFrom: {groupId:1, membershipKey:'m1p0'} } },
       ]),
     );
     expect(await screen.findByText('Готово: перевели из ДГ-0012 в ДГ-0031 (участник).')).toBeInTheDocument();
@@ -159,12 +157,24 @@ describe('карточка человека: «Сменить» группу', (
     );
   });
 
-  test('направленного через сервис меняют в заявке: кнопка ведёт в неё', async () => {
+  test('повторный подбор не снимает участие и открывает полученную заявку', async () => {
+    const fetchMock = stubFetchWithFixtures({ 'people/u1/placement': () => json({ok:true,requestId:1}) });
+    const user = userEvent.setup();
+    const card = await personCard('u1');
+    await user.click(within(card).getByRole('button', {name: /Повторный подбор для/}));
+    const dialog = await screen.findByRole('dialog', {name:'Подобрать другую группу'});
+    expect(posts(fetchMock)).toEqual([]);
+    await user.click(within(dialog).getByRole('button', {name:'Перейти к подбору'}));
+    await waitFor(() => expect(currentSearch().get('req')).toBe('1'));
+    expect(posts(fetchMock)).toEqual([{path:'people/u1/placement',body:{}}]);
+  });
+
+  test('направленного через сервис можно посмотреть в прежней заявке', async () => {
     stubFetchWithFixtures();
     const user = userEvent.setup();
     // Артём Лебедев (r10) утверждён в ДГ-0012 заявкой №10.
     const card = await personCard('r10');
-    await user.click(within(card).getByRole('button', { name: 'Сменить группу ДГ-0012 через заявку' }));
+    await user.click(within(card).getByRole('button', { name: 'Открыть заявку в ДГ-0012' }));
     await waitFor(() => expect(currentSearch().get('req')).toBe('10'));
   });
 

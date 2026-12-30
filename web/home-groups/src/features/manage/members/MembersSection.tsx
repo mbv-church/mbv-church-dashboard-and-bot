@@ -7,6 +7,7 @@ import { ru } from '../../../shared/i18n/ru';
 import { useAppNav } from '../../../shared/nav';
 import { AgeTag, Button, DrawerSection, Pill, StrangeBadge } from '../../../shared/ui';
 import manage from '../Manage.module.css';
+import { StartPlacement } from './StartPlacement';
 import { AddMemberDialog } from './AddMemberDialog';
 import { MemberEditDialog, MemberRemoveDialog } from './MemberDialogs';
 import { formatDayMonth, formatDayMonthYear } from './model';
@@ -91,6 +92,7 @@ function MemberRow({
             {t.openRequest}
           </Button>
         )}
+        {canChange && /^[up]/.test(m.personKey) && <StartPlacement personKey={m.personKey} fio={m.fio} />}
         {m.kind === 'manual' && canChange && (
           <>
             <Button size="sm" aria-label={t.editAria(m.fio)} onClick={() => onEdit(m)}>

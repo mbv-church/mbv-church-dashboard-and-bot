@@ -84,9 +84,13 @@ export function AddToGroupDialog({
     e.preventDefault();
     if (!picked || !canSubmit) return;
     setError(null);
+    const moveFrom = move?.role === 'member' ? {
+      groupId: move.group.id,
+      membershipKey: move.group.members.find(m => m.personKey === p.key)?.membershipKey ?? `m${move.memberId}p0`,
+    } : null;
     const result =
       role === 'member'
-        ? await run(`groups/${picked.id}/members/create`, { personKey: p.key })
+        ? await run(`groups/${picked.id}/members/create`, { personKey: p.key, ...(moveFrom ? { moveFrom } : {}) })
         : await run(`groups/${picked.id}/update`, { fields: { [role === 'leader' ? 'leaderKey' : 'coLeaderKey']: p.key } });
     if (result === null) return;
     if (!result.ok) {
@@ -97,14 +101,13 @@ export function AddToGroupDialog({
       onDone(t.done(`${t.roles[role].toLowerCase()} в ${groupLabel(picked)}`));
       return;
     }
-    // Сначала человек встал в новую группу, теперь уходит из прежней. Не вышло — так и говорим: он в обеих.
     const from = groupLabel(move.group);
-    const left =
-      move.role === 'coLeader'
-        ? await run(`groups/${move.group.id}/update`, { fields: { coLeaderKey: '' } })
-        : move.memberId !== null
-          ? await run(`members/${move.memberId}/delete`, {})
-          : ({ ok: false, message: '' } as const);
+    // Обе стороны перевода участника сохранены одной транзакцией. Изменение роли соведущего — отдельное действие.
+    if (move.role === 'member') {
+      onDone(t.moveDone(roleNameOf(move.role).toLowerCase(), from, groupLabel(picked)));
+      return;
+    }
+    const left = await run(`groups/${move.group.id}/update`, { fields: { coLeaderKey: '' } });
     if (left && left.ok) onDone(t.moveDone(roleNameOf(move.role).toLowerCase(), from, groupLabel(picked)));
     else onDone(t.moveHalf(groupLabel(picked), from, left?.message ?? ''));
   }

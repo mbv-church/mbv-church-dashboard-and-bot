@@ -87,6 +87,11 @@ DECLARE m current_group_members%ROWTYPE;
 BEGIN
   PERFORM 1 FROM groups WHERE id=p_group AND archived_at IS NULL FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
+  -- После ожидания конкурентного отказа в MAX или правки карточки перечитываем действующий ключ.
+  PERFORM id FROM group_members WHERE group_id=p_group AND archived_at IS NULL
+    AND (coalesce('u'||user_id,'p'||person_id)=p_key OR request_id IS NOT NULL) ORDER BY id FOR UPDATE;
+  PERFORM id FROM group_placements WHERE group_id=p_group AND ended_at IS NULL
+    AND coalesce('u'||user_id,'p'||person_id)=p_key ORDER BY id FOR UPDATE;
   SELECT * INTO m FROM current_group_members WHERE group_id=p_group AND person_key=p_key;
   IF NOT FOUND OR (p_expected_key IS NOT NULL AND p_expected_key<>m.membership_key) THEN RETURN false; END IF;
   UPDATE group_members SET archived_at=now(),ended_by=p_actor,end_reason=p_reason
@@ -97,3 +102,16 @@ BEGIN
   VALUES (p_actor,'home-groups','group.member.end','group',p_group,jsonb_build_object('personKey',p_key),p_reason);
   RETURN true;
 END $$;
+
+-- Помощник читает объединение placements и members. Сохраняем его прежнюю схему и права
+-- и не выдаём вторую строку для вручную внесённого человека.
+CREATE OR REPLACE VIEW assistant.placements AS
+SELECT m.placement_request_id AS request_id, m.user_id,
+       coalesce('Участник-' || u.registration_no, 'Заявитель-' || m.placement_request_id) AS person,
+       assistant.phone_key(r.phone) AS phone_key,
+       m.group_id, 'ДГ-' || lpad(m.group_id::text,4,'0') AS group_code, g.district AS group_district,
+       m.placed_on
+FROM current_group_members m JOIN groups g ON g.id=m.group_id
+LEFT JOIN users u ON u.id=m.user_id
+LEFT JOIN requests r ON r.id=m.placement_request_id
+WHERE m.manual_id IS NULL;
