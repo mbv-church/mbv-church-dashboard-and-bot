@@ -33,9 +33,9 @@ describe('заявка → человек (миграция 057)', () => {
     expect(await person(person_id)).toMatchObject({ full_name: 'Мария Соколова', phone: '+7 911 124-24-18', age: '18–25', place: 'Беговая', hobby: 'бег', address: 'Савушкина 10', schedule: 'вт вечер' });
   });
 
-  test('склейка по телефону: регистрация с тем же номером — заявка к ней, пустые поля регистрации дополняются', async () => {
+  test('совпали ФИО и телефон: регистрация с тем же номером — заявка к ней, пустые поля регистрации дополняются', async () => {
     const u = await seedUser(db, { id: '1', fio: 'Мария Соколова', phone: '79111242418' });
-    const id = await oldRequest({ fio: 'Соколова М.', phone: '8 (911) 124-24-18', hobby: 'бег' });
+    const id = await oldRequest({ fio: 'Соколова МАРИЯ', phone: '8 (911) 124-24-18', hobby: 'бег' });
     await migrate();
     expect(await req(id)).toEqual({ user_id: u, person_id: null });
     const user = (await db.query('SELECT full_name, hobby FROM users WHERE id = $1', [u])).rows[0];
@@ -44,7 +44,7 @@ describe('заявка → человек (миграция 057)', () => {
   });
 
   test('две заявки одного человека (один номер) — одна карточка; без телефона — у каждой своя', async () => {
-    const a = await oldRequest({ fio: 'Пётр', phone: '+79210000001' });
+    const a = await oldRequest({ fio: 'Громов Петр', phone: '+79210000001' });
     const b = await oldRequest({ fio: 'Пётр Громов', phones: ['+7 921 000-00-01'] });
     const c = await oldRequest({ fio: 'Без номера' });
     const d = await oldRequest({ fio: 'Без номера' });
@@ -96,7 +96,7 @@ describe('заявка → человек (миграция 057)', () => {
   });
 
   test('новая заявка (перенос таблицы, форма) сразу получает человека — триггер', async () => {
-    const p = (await db.query<{ id: number }>(`INSERT INTO persons (full_name, phone) VALUES ('Пётр', '+79210000005') RETURNING id::int AS id`)).rows[0]!.id;
+    const p = (await db.query<{ id: number }>(`INSERT INTO persons (full_name, phone) VALUES ('Пётр Г.', '+79210000005') RETURNING id::int AS id`)).rows[0]!.id;
     const { rows } = await db.query<{ id: number }>(`INSERT INTO requests (type, status, origin, fio, phone) VALUES ('join_group', 'Новая', 'таблица', 'Пётр Г.', '89210000005') RETURNING id::int AS id`);
     expect(await req(rows[0]!.id)).toEqual({ user_id: null, person_id: p });
   });
@@ -142,7 +142,7 @@ describe('очистка базы служителем после склейки
   test('заявка из таблицы, склеенная с регистрацией, переживает удаление регистраций — человек переезжает в карточку', async () => {
     const { MaintenanceRepo } = await import('../src/db/repos/maintenance.repo.js');
     await seedUser(db, { id: '1', fio: 'Мария Соколова', phone: '79111242418' });
-    const id = await oldRequest({ fio: 'Соколова М.', phone: '+79111242418' });
+    const id = await oldRequest({ fio: 'Соколова МАРИЯ', phone: '+79111242418' });
     await migrate();
     await new MaintenanceRepo(db).resetAll();
     const r = await req(id);
@@ -153,7 +153,7 @@ describe('очистка базы служителем после склейки
 
 describe('удаление заявки и её человек', () => {
   test('удалённая заявка карточку человека не убирает: он прихожанин, его данные нужны и без кампании и группы', async () => {
-    const id = (await db.query<{ id: number }>(`INSERT INTO requests (type, status, origin, fio, phone) VALUES ('join_group', 'Новая', 'ui', 'Пётр', '+79210000010') RETURNING id::int AS id`)).rows[0]!.id;
+    const id = (await db.query<{ id: number }>(`INSERT INTO requests (type, status, origin, fio, phone) VALUES ('join_group', 'Новая', 'ui', 'Громов Петр', '+79210000010') RETURNING id::int AS id`)).rows[0]!.id;
     await db.query('UPDATE requests SET archived_at = now() WHERE id = $1', [id]);
     expect((await db.query('SELECT p.archived_at FROM requests r JOIN persons p ON p.id = r.person_id WHERE r.id = $1', [id])).rows[0].archived_at).toBeNull();
     // Подал заявку снова — она цепляется к тому же человеку, дубля нет.
@@ -166,7 +166,7 @@ describe('удаление заявки и её человек', () => {
 describe('человек из «Людей» регистрируется в боте или на стойке', () => {
   test('карточка с тем же телефоном сливается с регистрацией: заявки, состав, ведущий, команда, метка и пол — к регистрации', async () => {
     const p = (await db.query<{ id: number }>(`INSERT INTO persons (full_name, phone, hobby, place) VALUES ('Пётр Громов', '+79210000020', 'рыбалка', 'Купчино') RETURNING id::int AS id`)).rows[0]!.id;
-    const r = (await db.query<{ id: number }>(`INSERT INTO requests (type, status, origin, fio, phone) VALUES ('join_group', 'Новая', 'таблица', 'Пётр', '+79210000020') RETURNING id::int AS id`)).rows[0]!.id;
+    const r = (await db.query<{ id: number }>(`INSERT INTO requests (type, status, origin, fio, phone) VALUES ('join_group', 'Новая', 'таблица', 'Пётр Громов', '+79210000020') RETURNING id::int AS id`)).rows[0]!.id;
     expect((await req(r)).person_id).toBe(p);
     const g = (await db.query<{ id: number }>(`INSERT INTO groups (leader, district, direction_id, status, source, leader_person_id) VALUES ('Пётр Громов', 'Приморский', group_direction_id('очно'), 'Функционирует', 'ui', $1) RETURNING id::int AS id`, [p])).rows[0]!.id;
     await db.query(`INSERT INTO group_members (group_id, person_id) VALUES ($1, $2)`, [g, p]);

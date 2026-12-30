@@ -66,15 +66,26 @@ describe('метка «Странный человек» и подбор', () =>
 });
 
 describe('метка и тот же человек под другой записью', () => {
-  test('заявка с тем же телефоном, что у отмеченного, тоже не подбирается автоматически', async () => {
+  test('совпали телефон и ФИО отмеченного, повторная заявка тоже не подбирается автоматически', async () => {
     const { b } = await seed();
     const twin = (await db.query<{ id: number }>(
       `INSERT INTO requests (type, fio, phone, age, place, status, origin)
-       SELECT 'join_group', 'Тот же, другая запись', phone, age, place, 'Новая', 'ui' FROM requests WHERE id = $1 RETURNING id`, [b],
+       SELECT 'join_group', 'Человек Отмеченный', phone, age, place, 'Новая', 'ui' FROM requests WHERE id = $1 RETURNING id`, [b],
     )).rows[0]!.id;
     const s = service();
     await s.strange.forRequest(b, { value: true }, 'anna');
     const item = (await s.views()).requests.items.find((i) => i.id === twin)!;
     expect(item).toMatchObject({ proposal: null, noPlan: { code: 'strange' } });
+  });
+
+  test('родственнику с тем же телефоном не присваивается чужая метка', async () => {
+    const { b } = await seed();
+    const other = (await db.query(
+      `INSERT INTO requests(type, fio, phone, age, place, status, origin)
+       SELECT 'join_group', 'Другой Человек', phone, age, place, 'Новая', 'ui' FROM requests WHERE id = $1 RETURNING id`, [b],
+    )).rows[0].id;
+    const s = service();
+    await s.strange.forRequest(b, { value: true }, 'anna');
+    expect((await s.views()).requests.items.find(r => r.id === other)!.strange).toBeNull();
   });
 });

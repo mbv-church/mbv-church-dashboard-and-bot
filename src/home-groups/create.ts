@@ -1,3 +1,6 @@
+import { decisionFrom, IdentityConflict } from './events/requestIdentity.js';
+import { EventError } from './events/programs.js';
+import type { EventRegistrations } from './events/registrations.js';
 import { SCHEDULE_DAYS, SCHEDULE_TIMES, parseGroupForm, parseRequestForm } from '../dashboard/forms.js';
 import { autoPlace, type Locate } from './locate.js';
 import { ALL_DISTRICTS, ALL_GROUP_STATUSES, COMPOSITIONS, groupCode } from '../core/groups.js';
@@ -18,7 +21,7 @@ import { PERSON_GONE, personRefOf } from './manage.js';
  * Создание заявки и группы из «+ Создать». Проверки — те же функции, что у форм старого дашборда
  * (`src/dashboard/forms.ts`): правила ввода одни на оба интерфейса, а сообщения об ошибках уже по-русски.
  */
-export type CreateOutcome = { ok: true; id: number } | { ok: false; error: ActionError['error']; message: string };
+export type CreateOutcome = { ok: true; id: number } | ({ ok: false } & ActionError);
 
 const bad = (message: string): CreateOutcome => ({ ok: false, error: 'bad_request', message });
 
@@ -64,6 +67,7 @@ export const MEMBER_NO_GROUP =
 export const NO_DISTRICT = 'Не указан';
 
 export function createRecordCreator(deps: {
+  dashboardRequest?: EventRegistrations['dashboardRequest'];
   requests: Pick<RequestsRepo, 'createFromDashboard' | 'findById'>;
   groups: Pick<GroupsRepo, 'create' | 'requestLinkState' | 'linkToRequest' | 'archive' | 'personName' | 'setLinksIfEmpty' | 'hasLeaderLink' | 'personFromRequest' | 'personPhone'>;
   /** Карточки в «Людях» для ведущего и соведущего, вписанных в форму от руки. */
@@ -98,8 +102,18 @@ export function createRecordCreator(deps: {
       if (typeof form === 'string') return bad(form);
       const parsed = parseRequestForm(form);
       if (!parsed.ok) return bad(parsed.error);
-      const id = await deps.requests.createFromDashboard(parsed.value);
-      await deps.audit.write(actor, 'request.create', 'request', id, { type: parsed.value.type, status: parsed.value.status });
+      let id: number;
+      const decision = decisionFrom(form);
+      try {
+        id = deps.dashboardRequest
+          ? await deps.dashboardRequest(parsed.value, decision)
+          : await deps.requests.createFromDashboard(parsed.value);
+      } catch (error) {
+        if (!(error instanceof EventError)) throw error;
+        return { ok: false, error: 'conflict', message: error.message,
+          ...(error instanceof IdentityConflict ? { identityReview: error.review } : {}) };
+      }
+      await deps.audit.write(actor, 'request.create', 'request', id, { type: parsed.value.type, status: parsed.value.status, ...(decision ? { identityChoice: decision.choice } : {}) });
       // Заявка, заведённая в интерфейсе, — тот же повод уведомить служителя, что и заявка из чата с ботом.
       const created = deps.notify ? await deps.requests.findById(id) : null;
       if (created) await deps.notify!(created);

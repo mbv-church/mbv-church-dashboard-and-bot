@@ -2064,6 +2064,22 @@ describe('вход «Стойка регистрации»', () => {
     expect((await get(cookie, '/api/v1/kits/issued')).status).toBe(403);
   });
 
+  test('координатор может сверить карточки. Стойка не получает имена и не подменяет решение', async () => {
+    const identityReview = { version: 'v', candidates: [{ ref: 'p43', fio: 'Секретная Анна' }] };
+    const conflict = { ok: false as const, error: 'conflict', message: 'Проверьте совпадение', identityReview };
+    app.setCreate(conflict);
+    const cookie = await signIn(DESK);
+    const fields = { mdgStatus: 'join', fio: 'Тест Анна', phone: '+79110001122' };
+    const desk = await postJson(cookie, 'people/create', { fields });
+    expect(desk.status).toBe(409);
+    expect(await desk.text()).not.toContain('Секретная Анна');
+    const bypass = await postJson(cookie, 'people/create', { fields: { ...fields, identityVersion: 'v', identityChoice: 'p43' } });
+    expect(bypass.status).toBe(403);
+    const admin = await postJson(await signIn(), 'people/create', { fields });
+    expect(admin.status).toBe(409);
+    expect(await admin.json()).toMatchObject({ identityReview });
+  });
+
   test('регистрация участника проходит; группу, заявку и координатора создать нельзя', async () => {
     app.setCreate({ ok: true, id: 77 });
     const cookie = await signIn(DESK);

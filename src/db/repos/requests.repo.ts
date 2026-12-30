@@ -211,13 +211,13 @@ export class RequestsRepo {
   }
 
   /** Заведение заявки из формы дашборда: участника в боте у неё нет. */
-  async createFromDashboard(input: RequestInput): Promise<number> {
+  async createFromDashboard(input: RequestInput, owner?: { id: number; kind: 'user' | 'person' }): Promise<number> {
     const { rows } = await this.db.query<{ id: number }>(
       `INSERT INTO requests (type, status, fio, phone, phones, age, place, responsible, source,
                              ministry, note, extra, recommended, recommended_at, final_group,
                              cancel_reason, attendance, requested_at, group_id,
-                             manual_street, manual_schedule, hobby, profession, family_status, origin, responsible_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,'ui',$25)
+                             manual_street, manual_schedule, hobby, profession, family_status, origin, responsible_id, user_id, person_id, intake_snapshot)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,'ui',$25,$26,$27,$28)
        RETURNING id`,
       [
         input.type,
@@ -245,6 +245,9 @@ export class RequestsRepo {
         input.profession ?? null,
         input.family ?? null,
         input.responsibleId ?? null,
+        owner?.kind === 'user' ? owner.id : null,
+        owner?.kind === 'person' ? owner.id : null,
+        owner ? JSON.stringify({ fio: input.fio, phone: input.phone, age: input.age, address: input.street, location: input.place, schedule: input.schedule }) : null,
       ],
     );
     await this.afterCreate(rows[0]!.id, input.type);

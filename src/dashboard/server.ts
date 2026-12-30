@@ -1,3 +1,4 @@
+import { EventError } from '../home-groups/events/programs.js';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -699,6 +700,10 @@ export function createDashboardServer(deps: DashboardDeps) {
       }
       send(res, 200, withLive(withLogout(html, mount), data, mount, (await deps.auth.roleOf(sid)) === 'super'));
     } catch (err) {
+      if (err instanceof EventError && !res.headersSent) {
+        send(res, err.status, 'Сверьте данные в форме создания на портале домашних групп.');
+        return;
+      }
       logger.error({ err: (err as Error).message }, 'дашборд: ошибка обработки запроса');
       if (!res.headersSent) send(res, 500, loginPage('Что-то пошло не так. Попробуйте ещё раз.'));
     }

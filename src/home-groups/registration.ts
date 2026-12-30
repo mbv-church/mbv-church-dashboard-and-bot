@@ -7,6 +7,7 @@ import type { UsersRepo } from '../db/repos/users.repo.js';
 import type { RegistrationCardInfo } from '../dashboard/registrationCard.js';
 import type { ActionError, CreateRegistrationOk } from './contracts.js';
 import { fieldsToForm } from './create.js';
+import { IdentityConflict, decisionFrom } from './events/requestIdentity.js';
 import { EventError } from './events/programs.js';
 import { currentIntakeCampaign, EventRegistrations } from './events/registrations.js';
 import { EventKits, eventKitCampaign } from './events/kits.js';
@@ -15,7 +16,7 @@ import { randomUUID } from 'node:crypto';
 
 export type RegistrationOutcome =
   | CreateRegistrationOk
-  | { ok: false; error: ActionError['error']; message: string };
+  | ({ ok: false } & ActionError);
 
 /**
  * Регистрация участника служителем (для тех, кто заполнил анкету на бумаге и своего чата с ботом не имеет)
@@ -52,6 +53,7 @@ export function createRegistrar(deps: {
             source: 'manual',
             actor,
             form: parsed.value,
+            decision: decisionFrom(form),
             submissionKey: form.get('submissionKey') ?? randomUUID(),
             expectedCampaign: form.get('campaignId') || null,
             intent: leading ? 'lead' : undefined,
@@ -62,6 +64,7 @@ export function createRegistrar(deps: {
             ? { ok: true, id: result.id, registrationNo: result.number, eventRegistration: true, campaign: result.campaign }
             : { ok: true, id: result.id };
         } catch (error) {
+          if (error instanceof IdentityConflict) return { ok: false, error: 'conflict', message: error.message, identityReview: error.review };
           if (!(error instanceof EventError)) throw error;
           return { ok: false, error: error.status === 409 ? 'conflict' : 'bad_request', message: error.message };
         }

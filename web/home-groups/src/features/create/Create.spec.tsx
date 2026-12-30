@@ -553,3 +553,37 @@ describe('«+ Создать»: потенциальная группа и «40 
     expect(within(dialog).getByRole('checkbox', { name: 'Работает только в кампанию' })).not.toBeChecked();
   });
 });
+
+test('похожие люди — явный выбор, исправление анкеты сбрасывает выбор, повторная отправка несёт версию и решение', async () => {
+  let count = 0;
+  const fetchMock = stubFetchWithFixtures({
+    me: meOf(null),
+    'requests/create': () => ++count > 2 ? json({ ok: true, id: 101 }) : json({
+      error: 'conflict', message: 'Сверьте совпадение',
+      identityReview: { version: 'v' + count, candidates: [
+        { ref: 'u1', fio: 'Анна Петрова', phone: '… 11-22', age: '35-45', phoneMatch: true, nameMatch: false },
+      ] },
+    }, 409),
+  });
+  const user = userEvent.setup();
+  renderAt(<App />, REFERENCE);
+  const dialog = await ready(await openForm(user, 'Заявка'));
+  const form = within(dialog);
+  const fio = form.getByRole('textbox', { name: 'ФИО' });
+  await user.type(fio, 'Анна Иванова');
+  const submit = form.getByRole('button', { name: 'Создать заявку' });
+  await user.click(submit);
+  const match = await form.findByRole('radio', { name: /Анна Петрова/ });
+  expect(match).not.toBeChecked();
+  expect(submit).toBeDisabled();
+  await user.click(form.getByRole('radio', { name: /другой человек/ }));
+  expect(submit).toBeEnabled();
+  await user.type(fio, ' А');
+  expect(match).not.toBeInTheDocument();
+  await user.click(submit);
+  expect(posts(fetchMock)[1]!.body.fields.identityChoice).toBeUndefined();
+  await user.click(await form.findByRole('radio', { name: /Анна Петрова/ }));
+  await user.click(submit);
+  await waitFor(() => expect(posts(fetchMock)).toHaveLength(3));
+  expect(posts(fetchMock)[2]!.body.fields).toMatchObject({ fio: 'Анна Иванова А', identityChoice: 'u1', identityVersion: 'v2' });
+});
