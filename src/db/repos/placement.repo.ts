@@ -173,9 +173,14 @@ export class PlacementRepo {
   /** Утвердить: заявка исполнена, привязана к группе; предложение помечено принятым. */
   async approve(
     requestId: number, groupId: number, actor: string,
-    opts: { force: boolean; defaultCapacity: number },
+    opts: { force: boolean; defaultCapacity: number; endMemberships?: { groupId: number; membershipKey: string }[] },
   ): Promise<ActionOutcome> {
     return this.tx(async (c) => {
+      // Как при закрытии группы, сначала берём группы по возрастанию ID и только потом заявку.
+      const leaving = opts.endMemberships ?? [];
+      const ids = [groupId, ...leaving.map((m) => m.groupId)];
+      const locked = await c.query('SELECT id FROM groups WHERE id=ANY($1) AND archived_at IS NULL ORDER BY id FOR UPDATE', [ids]);
+      if (leaving.length && locked.rowCount !== ids.length) return fail('conflict', 'Проверьте список групп.');
       const state = await this.lockOpenRequest(c, requestId);
       if (PlacementRepo.isFailure(state)) return state;
       // Утверждённого человека дальше ведёт ответственный (звонит, отмечает дошёл ли). Без него заявка повисает
@@ -187,8 +192,9 @@ export class PlacementRepo {
         id: number; leader: string; status: string; open_to_new: string | null; do_not_refer: boolean; chamber: boolean; people: number | null;
         capacity: number | null;
       }>(
-        `SELECT id, leader, status, open_to_new, do_not_refer, chamber, people, capacity
-           FROM groups WHERE id = $1 AND archived_at IS NULL FOR SHARE`,
+        `SELECT id, leader, status, open_to_new, do_not_refer, chamber,
+                greatest(people,(SELECT count(*)::int FROM current_group_members WHERE group_id=$1)) AS people, capacity
+           FROM groups WHERE id = $1 AND archived_at IS NULL`,
         [groupId],
       );
       const g = rows[0];
@@ -202,6 +208,22 @@ export class PlacementRepo {
       }
 
       const finalGroup = `${groupCode(g.id)}, ${g.leader}`;
+      if (leaving.length) {
+        // Человека берём только из заблокированной заявки. Завершение участия,
+        // утверждение, журнал и прежние заявки обрабатываются в одной транзакции.
+        await c.query('SAVEPOINT before_transfer');
+        for (const m of leaving) {
+          const ended = await c.query<{ ok: boolean }>(
+            `SELECT end_group_participation($2,coalesce('u'||user_id,'p'||person_id),$3,$4,$5) AS ok
+               FROM requests WHERE id=$1 AND type='join_group'`,
+            [requestId, m.groupId, 'Перевод в ' + groupCode(groupId), actor, m.membershipKey],
+          );
+          if (!ended.rows[0]?.ok) {
+            await c.query('ROLLBACK TO SAVEPOINT before_transfer');
+            return fail('conflict', 'Состав изменился. Проверьте группы ещё раз.');
+          }
+        }
+      }
       // origin: правка заявки из таблицы церкви переводит её под управление интерфейса, иначе
       // повторный перенос таблицы стёр бы утверждение (импорт удаляет и заводит заново origin='таблица').
       await c.query(
@@ -237,7 +259,8 @@ export class PlacementRepo {
       await this.audit(
         c, actor, 'request.approve', requestId,
         { status: state.status, group_id: state.group_id, final_group: state.final_group, callback: state.callback },
-        { status: 'Исполнена', group_id: g.id, final_group: finalGroup, callback: false },
+        { status: 'Исполнена', group_id: g.id, final_group: finalGroup, callback: false,
+          ...(leaving.length ? { ended_groups: leaving.map((m) => m.groupId) } : {}) },
         opts.force && g.people !== null && g.people >= opts.defaultCapacity ? 'утверждено без свободных мест' : null,
       );
       await enqueuePlacementNotices(c, requestId, g.id, actor);
@@ -513,7 +536,8 @@ export class PlacementRepo {
       const g = await c.query<{ id: number; user_id: number | null; person_id: number | null; co_user_id: number | null; co_person_id: number | null }>(
         `SELECT id::int AS id, leader_user_id::int AS user_id, leader_person_id::int AS person_id,
                 co_leader_user_id::int AS co_user_id, co_leader_person_id::int AS co_person_id
-           FROM groups WHERE id = ANY($1::bigint[]) AND archived_at IS NULL ORDER BY id FOR UPDATE`, [ids],
+           FROM groups WHERE id = ANY($1::bigint[]) AND archived_at IS NULL
+             AND ($2::boolean OR status NOT IN ('Закрыта','Аннулирована')) ORDER BY id FOR UPDATE`, [ids,kind === 'leader'],
       );
       const co = (row: (typeof g.rows)[number]) => kind === 'leader' && coLeaderIn.has(row.id);
       const cardOf = (row: (typeof g.rows)[number]) => (co(row) ? row.co_person_id : row.person_id);
@@ -550,9 +574,9 @@ export class PlacementRepo {
       let changed = 0;
       for (const row of g.rows) {
         if (kind === 'member') {
-          // Утверждённый сервисом в эту группу уже виден в составе сам (по заявке «Исполнена»): второй записи не нужно.
+          // Учитываем только действующие участия, а не прежние решения по заявкам.
           const placed = await c.query(
-            `SELECT 1 FROM requests WHERE group_id = $1 AND user_id = $2 AND type = 'join_group' AND status = 'Исполнена' AND archived_at IS NULL`,
+            `SELECT 1 FROM current_group_members WHERE group_id=$1 AND user_id=$2`,
             [row.id, req.user_id],
           );
           const inserted = (placed.rowCount ?? 0) > 0 ? null : await c.query(
@@ -866,16 +890,15 @@ export class PlacementRepo {
    * Сколько человек сервис утвердил в группу после последней обратной связи ведущего. Ведущий
    * сообщает число участников — оно уже включает тех, кого утвердили до этой даты, — а позже
    * утверждённых в нём ещё нет. Считаем только утверждения сервиса (по журналу) и только те,
-   * что остались в силе: заявку вернули в работу или перенесли в другую группу — не считаем.
+   * что остались в силе. Возврат заявки сам по себе не завершает участие.
    */
   async placedSinceFeedback(timeZone = 'Europe/Moscow'): Promise<Map<number, number>> {
     const { rows } = await this.db.query<{ group_id: number; n: number }>(
-      `SELECT g.id AS group_id, count(DISTINCT r.id)::int AS n
+      `SELECT g.id AS group_id, count(DISTINCT m.person_key)::int AS n
          FROM audit_log a
-         JOIN requests r ON r.id = a.entity_id
          JOIN groups g ON g.id = (a.after->>'group_id')::bigint
+         JOIN current_group_members m ON m.group_id=g.id AND m.placement_request_id=a.entity_id
         WHERE a.action = 'request.approve' AND a.entity_type = 'request'
-          AND r.status = 'Исполнена' AND r.group_id = g.id AND r.archived_at IS NULL
           AND g.archived_at IS NULL
           AND (g.feedback_at IS NULL OR (a.at AT TIME ZONE $1)::date > g.feedback_at)
         GROUP BY g.id`,

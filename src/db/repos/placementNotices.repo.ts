@@ -95,6 +95,12 @@ async function reopenDeclined(c: PoolClient, requestId: number, groupId: number)
       WHERE id = $1`,
     [requestId],
   );
+  // Отказ по конкретному назначению не затрагивает прочие участия и служение.
+  await c.query(
+    `UPDATE group_placements SET ended_at=now(),ended_by='бот',end_reason='Группа не подходит'
+      WHERE source_request_id=$1 AND group_id=$2 AND ended_at IS NULL`,
+    [requestId, groupId],
+  );
   await c.query(
     `INSERT INTO placement_proposals (request_id, group_id, source, status, reject_reason, reject_comment, decided_by, decided_at)
      VALUES ($1, $2, 'manual', 'rejected', 'declined', 'Человек нажал «Группа не подходит» в MAX', 'бот', now())`,

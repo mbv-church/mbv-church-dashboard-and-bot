@@ -1,5 +1,5 @@
 import type { DashboardGroup } from '../../db/repos/groups.repo.js';
-import type { MemberRow, PersonRow } from '../../db/repos/members.repo.js';
+import type { MemberRow, Participations, PersonRow } from '../../db/repos/members.repo.js';
 import type { StoredHint } from '../../db/repos/hints.repo.js';
 import type { StrangeMarkRow } from '../../db/repos/strange.repo.js';
 import type { RestorableProposal } from '../../db/repos/placement.repo.js';
@@ -57,6 +57,7 @@ export interface ViewsInput {
   relatives?: readonly RelativeRow[];
   /** Состав групп, внесённый вручную. */
   members?: readonly MemberRow[];
+  participations?: Participations;
   /** Карточки людей, внесённые вручную. */
   persons?: readonly PersonRow[];
   /** Подключён ли помощник (есть ключ) и включён ли он в настройках. */
@@ -173,8 +174,13 @@ const CALL_RESULT_TEXT: Record<string, string> = {
 function auditText(a: AuditRow): string | null {
   const after = a.after ?? {};
   switch (a.action) {
-    case 'request.approve':
-      return `Утверждено: ${String(after['final_group'] ?? '—')} · ${a.actor}`;
+    case 'request.transfer_start':
+      return `Начат повторный подбор · ${a.actor}`;
+    case 'request.approve': {
+      const ended = after['ended_groups'];
+      const from = Array.isArray(ended) ? ' · Выход из ' + ended.map((id) => groupCode(Number(id))).join(', ') : '';
+      return `Утверждено: ${String(after['final_group'] ?? '—')}${from} · ${a.actor}`;
+    }
     case 'request.reject': {
       const id = Number(after['rejected_group_id']);
       const reason = REJECT_REASON_TEXT[String(after['reason'])] ?? String(after['reason'] ?? '');
@@ -367,8 +373,23 @@ export function buildViewsWithPlan(
   // Сколько человек в группе, считая ручной состав и утверждённых сервисом: число из таблицы бывает пустым или отстаёт.
   const memberCounts = new Map<number, number>();
   const bump = (groupId: number) => memberCounts.set(groupId, (memberCounts.get(groupId) ?? 0) + 1);
-  for (const m of input.members ?? []) bump(m.group_id);
-  for (const r of input.requests) if (r.status === DONE && r.group_id !== null) bump(r.group_id);
+  const byPerson = new Map<string, NonNullable<RequestItem['participations']>>();
+  const groupIndex = new Map(input.groups.map((g) => [g.id, g]));
+  for (const m of input.participations?.active ?? []) {
+    const g = groupIndex.get(m.group_id);
+    if (!g) continue;
+    bump(g.id);
+    const list = byPerson.get(m.personKey) ?? [];
+    list.push({
+      groupId: g.id, code: groupCode(g.id), leader: g.leader, membershipKey: m.membershipKey,
+      since: m.joined_on ?? m.placedOn,
+    });
+    byPerson.set(m.personKey, list);
+  }
+  if (!input.participations) {
+    for (const m of input.members ?? []) bump(m.group_id);
+    for (const r of input.requests) if (r.type === 'join_group' && r.status === DONE && r.group_id !== null) bump(r.group_id);
+  }
   const headcount = (g: { id: number; people: number | null }): number =>
     Math.max(effectivePeople(g.people, input.placedNew?.get(g.id) ?? 0) ?? 0, memberCounts.get(g.id) ?? 0);
   // Росток — признак новизны действующей группы: только «Функционирует» и только первые четыре месяца после открытия, сколько бы
@@ -409,7 +430,7 @@ export function buildViewsWithPlan(
       street: streetName(g.address),
       coords: coordsOf(g.address),
       // Утверждённых сервисом после обратной связи ведущий в число ещё не внёс — добавляем сами.
-      people: effectivePeople(g.people, input.placedNew?.get(g.id) ?? 0),
+      people: input.participations && memberCounts.has(g.id) ? headcount(g) : effectivePeople(g.people, input.placedNew?.get(g.id) ?? 0),
       // Своя вместимость группы; не задана — общая (HG_DEFAULT_CAPACITY).
       capacity: g.capacity ?? defaultCapacity,
       status: g.status,
@@ -820,6 +841,7 @@ export function buildViewsWithPlan(
       // Родственники человека заявки — из «Людей» ниже (миграция 071), когда собраны все люди.
       relatives: [],
       personKey: requestKey(r),
+      ...(byPerson.has(requestKey(r)) ? { participations: byPerson.get(requestKey(r))! } : {}),
       strange: strangeOfRequest(r),
       gender: genderOf(requestKey(r), r.fio),
       contactsHidden: false,
@@ -1031,14 +1053,26 @@ export function buildViewsWithPlan(
     membersByGroup.set(groupId, members);
     return members;
   };
-  for (const m of input.members ?? []) {
+  for (const m of input.participations?.active ?? []) {
+    groupMembers(m.group_id).set(m.personKey, {
+      membershipKey: m.membershipKey,
+      kind: m.manualId === null ? 'placed' : 'manual', id: m.id, personKey: m.personKey,
+      fio: nonBlank(m.full_name) ?? 'Без имени', phone: nonBlank(formatPhone(nonBlank(m.phone))),
+      date: m.manualId === null ? m.placedOn : m.joined_on, note: nonBlank(m.note),
+      alsoIn: [], strange: strangeOf(m.personKey),
+      ...(m.manualId !== null && m.placementRequestId !== null
+        ? { placement: { requestId: m.placementRequestId, date: m.placedOn } } : {}),
+    });
+  }
+  // Фикстуры без общего представления передают только ручной состав и заявки.
+  for (const m of input.participations ? [] : input.members ?? []) {
     groupMembers(m.group_id).set(m.personKey, {
       kind: 'manual', id: m.id, personKey: m.personKey, fio: nonBlank(m.full_name) ?? 'Без имени',
       phone: nonBlank(formatPhone(nonBlank(m.phone))), date: validIsoDate(m.joined_on), note: nonBlank(m.note), alsoIn: [],
       strange: strangeOf(m.personKey),
     });
   }
-  for (const r of joinRequests) {
+  for (const r of input.participations ? [] : joinRequests) {
     if (r.status !== DONE || r.group_id === null) continue;
     const key = requestKey(r);
     const approved = (auditByRequest.get(r.id) ?? []).filter((a) => a.action === 'request.approve').at(-1);
@@ -1289,6 +1323,14 @@ export function buildViewsWithPlan(
       date: join ? validIsoDate(join.date) : localIsoDate(new Date(p.created_at), options.timeZone ?? DEFAULT_TIME_ZONE),
       requestId: join?.id ?? null,
       kitIssuedOn: null,
+    });
+  }
+  const peopleIndex = new Map(people.map((p) => [p.key, p]));
+  for (const h of input.participations?.previous ?? []) {
+    const p = peopleIndex.get(h.personKey);
+    if (!p) continue;
+    (p.participationHistory ??= []).push({
+      code: groupCode(h.group_id), joinedOn: h.joinedOn, endedOn: h.endedOn, reason: h.reason,
     });
   }
   people.sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || a.key.localeCompare(b.key));

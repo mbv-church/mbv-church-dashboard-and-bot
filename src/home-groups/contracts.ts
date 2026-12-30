@@ -17,6 +17,7 @@
  *   GET /api/v1/people        → PeopleView
  *   GET /api/v1/coordinators  → CoordinatorsView
  *
+ *   POST /api/v1/people/:personKey/placement  {} → { ok: true, requestId: number } | ActionError
  *   POST /api/v1/requests/:id/approve   ApproveBody   → ActionOk | ActionError
  *   POST /api/v1/requests/:id/choose    ChooseBody    → ActionOk | ActionError («Выбрать»: группа — основным предложением)
  *   POST /api/v1/requests/:id/reject    RejectBody    → ActionOk | ActionError
@@ -425,11 +426,21 @@ export interface RequestTableFields {
   attendance: string | null;
 }
 
+export interface ActiveParticipation {
+  groupId: number;
+  code: string;
+  leader: string;
+  membershipKey: string;
+  since: string | null;
+}
+
 export interface RequestItem {
   /** Снимок открытой заявки на подбор. Даты создания и последнего возврата по Москве. */
   cancelPreview?: { createdOn: string; returnedOn: string | null; version: string };
   /** Сколько раз человек обратился за подбором к моменту этой заявки. */
   appealNumber?: number;
+  /** Участия для выбора при переводе. Не содержит ролей ведущих и соведущих. */
+  participations?: ActiveParticipation[];
   eventProgramDeleted?: boolean;
   replacedByRequestId?: number;
   /** Метка «Странный человек» (на человеке заявки); null — нет. */
@@ -1256,6 +1267,8 @@ export type RejectReason = 'time' | 'far' | 'age' | 'declined' | 'other';
 
 /** Утвердить: человек считается распределённым только после этого. */
 export interface ApproveBody {
+  /** Только явно выбранные координатором участия. Повторное вступление меняет ключ. */
+  endMemberships?: { groupId: number; membershipKey: string }[];
   /** Группа, в которую утверждаем: предложенная или выбранная вручную («Другая группа»). */
   groupId: number;
   /** Утвердить, даже если в группе нет свободных мест (интерфейс спрашивает подтверждение). */
@@ -1394,6 +1407,7 @@ export interface HealthItem {
  * правится заявкой), «вручную» — внесён служителем как уже ходящий в группу (правится и убирается здесь).
  */
 export interface GroupMember {
+  membershipKey?: string;
   /** Метка «Странный человек»; null — нет. */
   strange: StrangeMark | null;
   kind: 'placed' | 'manual';
@@ -1414,6 +1428,7 @@ export interface GroupMember {
 
 /** Добавить человека в состав: выбрать из справочника (`personKey`) ИЛИ внести нового (`newPerson`) — карточка появится в «Людях». */
 export interface MemberAddBody {
+  moveFrom?: { groupId: number; membershipKey: string };
   personKey?: string;
   /** Новая карточка: те же поля, что у формы правки человека (см. `PersonItem`). */
   newPerson?: {
@@ -1559,6 +1574,7 @@ export interface RelativeDeleteBody {
 }
 
 export interface PersonItem {
+  participationHistory?: { code: string; joinedOn: string | null; endedOn: string; reason: string | null }[];
   /** Метка «Странный человек»; null — нет. */
   strange: StrangeMark | null;
   /** Пол: из ФИО, от модели или поставленный служителем; пустой подсвечивается. */

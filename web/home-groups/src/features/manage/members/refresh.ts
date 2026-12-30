@@ -6,10 +6,10 @@ import { useManageAction } from '../useManage';
 
 /**
  * После любой правки состава или карточки человека перечитываются группы (состав живёт в них) и люди
- * («Состоит в группах», имя и телефон). «Команда», «Кампания» и заявки от этого не меняются.
+ * («Состоит в группах», имя и телефон). В открытой заявке обновляем список возможных выходов.
  */
 export function refreshAfterMembers(client: QueryClient): Promise<unknown> {
-  return Promise.all([queryKeys.groups, queryKeys.people].map((queryKey) => client.invalidateQueries({ queryKey })));
+  return Promise.all([queryKeys.groups, queryKeys.people, queryKeys.requests, queryKeys.today].map((queryKey) => client.invalidateQueries({ queryKey })));
 }
 
 /** Контакты человека лежат и в заявках, и от них зависит подбор: перечитывается всё, что их показывает. */

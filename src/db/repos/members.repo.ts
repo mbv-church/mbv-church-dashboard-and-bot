@@ -1,6 +1,7 @@
 import type { Transport } from '../../core/transport.js';
 import type { FamilyKind } from '../../core/family.js';
 import type { Pool } from 'pg';
+import { groupCode } from '../../core/groups.js';
 
 /**
  * Ключ человека в справочнике: u12 — участник (users), r345 — человек из заявки без регистрации, p7 — карточка,
@@ -26,6 +27,26 @@ export interface MemberRow {
   /** Дата вступления в виде «2026-09-01» (даты в этом проекте читаются строкой, см. pool.ts). */
   joined_on: string | null;
   note: string | null;
+}
+
+export interface CurrentParticipation extends MemberRow {
+  membershipKey: string;
+  manualId: number | null;
+  placementRequestId: number | null;
+  placedOn: string | null;
+}
+
+export interface PreviousParticipation {
+  group_id: number;
+  personKey: string;
+  joinedOn: string | null;
+  endedOn: string;
+  reason: string | null;
+}
+
+export interface Participations {
+  active: CurrentParticipation[];
+  previous: PreviousParticipation[];
 }
 
 export interface PersonRow {
@@ -62,7 +83,7 @@ export interface PersonInput {
   transport?: Transport | null;
 }
 
-export type AddResult = { ok: true; id: number; personKey: string } | { ok: false; reason: 'no_group' | 'no_person' | 'duplicate' };
+export type AddResult = { ok: true; id: number; personKey: string } | { ok: false; reason: 'no_group' | 'no_person' | 'duplicate' | 'stale' };
 
 const MEMBER_SELECT = `
   SELECT m.id::int AS id, m.group_id::int AS group_id,
@@ -85,6 +106,67 @@ export class MembersRepo {
   async all(): Promise<MemberRow[]> {
     const { rows } = await this.db.query<MemberRow>(`${MEMBER_SELECT} ORDER BY m.joined_on NULLS LAST, m.id`);
     return rows;
+  }
+
+  /** Обе формы участия из общего представления. Архив выводим по дате выхода,
+   * объединяя следы одного перевода, записанные в одной транзакции. */
+  async participations(): Promise<Participations> {
+    const active = await this.db.query<CurrentParticipation>(`
+      SELECT coalesce(c.manual_id,c.placement_request_id) id,c.group_id,c.person_key AS "personKey",
+             c.membership_key AS "membershipKey",c.manual_id AS "manualId",
+             c.placement_request_id AS "placementRequestId",c.placed_on AS "placedOn",c.joined_on,m.note,
+             coalesce(u.full_name,p.full_name) full_name,coalesce(u.phone,p.phone) phone
+      FROM current_group_members c LEFT JOIN group_members m ON m.id=c.manual_id
+      LEFT JOIN users u ON u.id=c.user_id LEFT JOIN persons p ON p.id=c.person_id
+      ORDER BY c.joined_on NULLS LAST,c.manual_id,c.placement_request_id`);
+    const previous = await this.db.query<PreviousParticipation>(`
+      WITH ended AS (
+        SELECT group_id,user_id,person_id,joined_on,archived_at ended_at,end_reason
+        FROM group_members WHERE archived_at IS NOT NULL
+        UNION ALL
+        SELECT group_id,user_id,person_id,joined_on,ended_at,end_reason
+        FROM group_placements WHERE ended_at IS NOT NULL
+      )
+      SELECT group_id,coalesce('u'||user_id,'p'||person_id) AS "personKey",min(joined_on) AS "joinedOn",
+             (ended_at AT TIME ZONE 'Europe/Moscow')::date AS "endedOn",end_reason AS reason
+      FROM ended GROUP BY group_id,user_id,person_id,ended_at,end_reason ORDER BY ended_at DESC`);
+    return { active: active.rows, previous: previous.rows };
+  }
+
+  /** Запуск повторного подбора из карточки. Это действие сотрудника, а не повторная анкета.
+   * Двойной клик и одновременная подача через бот сериализуются по одному ключу. */
+  async startPlacement(key: string, actor: string): Promise<number | null> {
+    const c = await this.db.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query("SELECT pg_advisory_xact_lock(hashtextextended('join:' || $1, 0))", [key]);
+      const { rows: [owner] } = await c.query<{ user_id: number | null; person_id: number | null }>(
+        'SELECT user_id,person_id FROM current_group_members WHERE person_key=$1 LIMIT 1', [key],
+      );
+      if (!owner) { await c.query('ROLLBACK'); return null; }
+      const ids = [owner.user_id, owner.person_id];
+      const { rows: [existing] } = await c.query<{ id: number }>(
+        `SELECT id FROM requests WHERE type='join_group' AND archived_at IS NULL AND (user_id=$1 OR person_id=$2)
+          AND status NOT IN ('Исполнена','Аннулирована') ORDER BY created_at DESC,id DESC LIMIT 1 FOR UPDATE`, ids,
+      );
+      if (existing) { await c.query('COMMIT'); return existing.id; }
+      const { rows } = await c.query<{ id: number }>(
+        `INSERT INTO requests (type,origin,user_id,person_id,fio,intake_intent,source)
+         VALUES ('join_group','ui',$1,$2,(SELECT full_name FROM persons WHERE id=$2),'join','Повторный подбор') RETURNING id`, ids,
+      );
+      const id = rows[0]!.id;
+      await c.query(
+        `INSERT INTO audit_log (actor,service,action,entity_type,entity_id)
+         VALUES ($1,'home-groups','request.transfer_start','request',$2)`, [actor, id],
+      );
+      await c.query('COMMIT');
+      return id;
+    } catch (err) {
+      await c.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      c.release();
+    }
   }
 
   async findActive(id: number): Promise<MemberRow | null> {
@@ -117,23 +199,35 @@ export class MembersRepo {
     return ((await c.query(sql, [ref.id])).rowCount ?? 0) > 0;
   }
 
-  /** Уже направлен в эту группу через сервис (заявка «Исполнена»): второй раз вручную его вносить не нужно. */
+  /** Не считаем прошлые назначения действующим участием. */
   private async placedIn(c: Pool | import('pg').PoolClient, groupId: number, ref: PersonRef): Promise<boolean> {
     // У карточки заявки тоже бывают (миграция 057): человек из таблицы церкви, направленный через сервис.
-    const where = ref.kind === 'u' ? 'user_id = $2' : ref.kind === 'p' ? 'person_id = $2' : 'id = $2';
     const { rowCount } = await c.query(
-      `SELECT 1 FROM requests WHERE group_id = $1 AND status = 'Исполнена' AND type = 'join_group' AND archived_at IS NULL AND ${where}`,
-      [groupId, ref.id],
+      `SELECT 1 FROM current_group_members WHERE group_id=$1 AND person_key=$2`,
+      [groupId, personKey(ref)],
     );
     return (rowCount ?? 0) > 0;
   }
 
   /** Добавить человека из справочника в состав. */
-  async add(groupId: number, ref: PersonRef, input: { joinedOn: string | null; note: string | null }, by: string): Promise<AddResult> {
+  async add(
+    groupId: number, ref: PersonRef, input: { joinedOn: string | null; note: string | null }, by: string,
+    moveFrom?: { groupId: number; membershipKey: string },
+  ): Promise<AddResult> {
     const c = await this.db.connect();
     try {
       await c.query('BEGIN');
+      if (moveFrom) {
+        const locked = await c.query('SELECT id FROM groups WHERE id=ANY($1) AND archived_at IS NULL ORDER BY id FOR UPDATE',
+          [[groupId, moveFrom.groupId]]);
+        if (locked.rowCount !== 2) { await c.query('ROLLBACK'); return { ok:false, reason:'no_group' }; }
+      }
       const r = await this.insert(c, groupId, ref, input, by);
+      if (r.ok && moveFrom) {
+        const ended = await c.query<{ ok: boolean }>('SELECT end_group_participation($1,$2,$3,$4,$5) ok',
+          [moveFrom.groupId, r.personKey, 'Перевод в ' + groupCode(groupId), by, moveFrom.membershipKey]);
+        if (!ended.rows[0]?.ok) { await c.query('ROLLBACK'); return { ok:false, reason:'stale' }; }
+      }
       await c.query(r.ok ? 'COMMIT' : 'ROLLBACK');
       return r;
     } catch (err) {
@@ -171,7 +265,7 @@ export class MembersRepo {
   private async insert(
     c: import('pg').PoolClient, groupId: number, ref: PersonRef, input: { joinedOn: string | null; note: string | null }, by: string,
   ): Promise<AddResult> {
-    const group = await c.query('SELECT 1 FROM groups WHERE id = $1 AND archived_at IS NULL FOR SHARE', [groupId]);
+    const group = await c.query("SELECT 1 FROM groups WHERE id=$1 AND archived_at IS NULL AND status NOT IN ('Закрыта','Аннулирована') FOR UPDATE", [groupId]);
     if ((group.rowCount ?? 0) === 0) return { ok: false, reason: 'no_group' };
     // Старый ключ «r» (человек заявки): в состав вносится сам человек — регистрация или карточка (миграция 057).
     if (ref.kind === 'r') {
@@ -202,8 +296,14 @@ export class MembersRepo {
     return (rowCount ?? 0) > 0;
   }
 
-  async archive(id: number): Promise<boolean> {
-    const { rowCount } = await this.db.query('UPDATE group_members SET archived_at = now() WHERE id = $1 AND archived_at IS NULL', [id]);
+  async archive(id: number, actor?: string): Promise<boolean> {
+    const { rowCount } = await this.db.query(
+      `WITH locked AS (
+         SELECT id FROM groups WHERE id=(SELECT group_id FROM group_members WHERE id=$1) FOR UPDATE
+       ) UPDATE group_members SET archived_at=now(), ended_by=$2, end_reason='Убран из состава'
+          WHERE id=$1 AND group_id IN (SELECT id FROM locked) AND archived_at IS NULL`,
+      [id, actor ?? null],
+    );
     return (rowCount ?? 0) > 0;
   }
 

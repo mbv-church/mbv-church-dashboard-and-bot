@@ -1,6 +1,6 @@
 import { useCanChange } from '../../shared/access';
-import { useId } from 'react';
-import type { RequestItem } from '@contracts';
+import { useId, useState } from 'react';
+import type { GroupBrief, RequestItem } from '@contracts';
 import { ru } from '../../shared/i18n/ru';
 import { Button, Modal } from '../../shared/ui';
 import { GroupPicker } from './GroupPicker';
@@ -108,6 +108,38 @@ export function RequestActions({ r, act }: { r: RequestItem; act: RequestActions
   );
 }
 
+function ParticipationDialog({ r, act, group, force }: {
+  r: RequestItem; act: RequestActionsState; group: GroupBrief; force: boolean;
+}) {
+  const [checked, setChecked] = useState<string[]>([]);
+  const previous = (r.participations ?? []).filter((m) => m.groupId !== group.id);
+  const selected = previous.filter((m) => checked.includes(m.membershipKey))
+    .map(({ groupId, membershipKey }) => ({ groupId, membershipKey }));
+  return (
+    <Modal title="Участие в других группах" onClose={act.close}>
+      <p>{r.fio} · новая группа <b>{group.code}</b> · {group.leader}</p>
+      <fieldset className={styles.memberships} disabled={act.pending}>
+        <legend>Из каких групп человек выходит?</legend>
+        {previous.map((m) => (
+          <label key={m.membershipKey}>
+            <input type="checkbox" checked={checked.includes(m.membershipKey)}
+              onChange={(ev) => setChecked(ev.target.checked ? [...checked, m.membershipKey] : checked.filter((k) => k !== m.membershipKey))} />
+            {m.code} · {m.leader}
+          </label>
+        ))}
+      </fieldset>
+      <p className={styles.note}>Без отметок человек останется во всех прежних группах. Роли ведущего и соведущего сохранятся.</p>
+      <ActionNoticeLine notice={act.notice} />
+      <div className={styles.dialogFoot}>
+        <Button disabled={act.pending} onClick={act.close}>{a.cancel}</Button>
+        <Button variant="primary" disabled={act.pending} onClick={() => void act.approve(group, force, true, selected)}>
+          {selected.length ? 'Подтвердить перевод' : 'Утвердить без выхода'}
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
 /** Окна поверх карточки: выбор группы, причина отказа, вопрос «нет мест». */
 export function ActionDialogs({ r, act }: { r: RequestItem; act: RequestActionsState }) {
   const { dialog } = act;
@@ -115,6 +147,9 @@ export function ActionDialogs({ r, act }: { r: RequestItem; act: RequestActionsS
   // Ошибка запроса показывается в окне, пока оно открыто: так не теряется введённое.
   const notice = <ActionNoticeLine notice={act.notice} />;
 
+  if (dialog.kind === 'transfer') {
+    return <ParticipationDialog key={r.id} act={act} r={r} group={dialog.group} force={dialog.force} />;
+  }
   if (dialog.kind === 'pick') {
     return (
       <Modal title={a.pickTitle} onClose={act.close}>
@@ -175,11 +210,13 @@ export function ActionDialogs({ r, act }: { r: RequestItem; act: RequestActionsS
   return (
     <Modal title={a.fullTitle} onClose={act.close}>
       <p>{a.fullQuestion}</p>
+      {!!dialog.selected?.length && <p>Выход из групп · {dialog.selected.map((s) =>
+        r.participations?.find((m) => m.membershipKey === s.membershipKey)?.code ?? 'состав изменился').join(', ')}</p>}
       {notice}
       <div className={styles.dialogFoot}>
         <Button onClick={act.close}>{a.cancel}</Button>
         {/* Про «странного человека» уже спросили: повторять вопрос из-за мест незачем. */}
-        <Button variant="primary" disabled={act.pending} onClick={() => void act.approve(dialog.group, true, true)}>
+        <Button variant="primary" disabled={act.pending} onClick={() => void act.approve(dialog.group, true, true, dialog.selected)}>
           {a.fullConfirm}
         </Button>
       </div>

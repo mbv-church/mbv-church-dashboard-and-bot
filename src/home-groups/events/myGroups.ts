@@ -36,9 +36,8 @@ export async function myGroups(db: Pool, userId: number, verifiedPhone?: string)
         WHEN g.leader_user_id IN (SELECT uid FROM accounts) OR g.leader_person_id IN (SELECT pid FROM people) THEN 'Веду'
         WHEN g.co_leader_user_id IN (SELECT uid FROM accounts) OR g.co_leader_person_id IN (SELECT pid FROM people) THEN 'Соведущий'
         WHEN EXISTS (
-          SELECT 1 FROM group_members m LEFT JOIN requests r ON m.request_id=r.id AND r.archived_at IS NULL
-          WHERE m.group_id=g.id AND m.archived_at IS NULL AND
-            (coalesce(m.user_id,r.user_id) IN (SELECT uid FROM accounts) OR coalesce(m.person_id,r.person_id) IN (SELECT pid FROM people))
+          SELECT 1 FROM current_group_members m WHERE m.group_id=g.id
+            AND (m.user_id IN (SELECT uid FROM accounts) OR m.person_id IN (SELECT pid FROM people))
         ) THEN 'Посещаю' END AS role
       FROM groups g WHERE g.status='Функционирует' AND g.archived_at IS NULL
     )

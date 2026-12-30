@@ -24,7 +24,7 @@ export interface LoaderRepos {
   settings: Pick<SettingsRepo, 'get'>;
   audit: Pick<AuditRepo, 'requestEntries' | 'activitySince'>;
   hints: Pick<HintsRepo, 'all'>;
-  members: Pick<MembersRepo, 'all' | 'allPersons'>;
+  members: Pick<MembersRepo, 'all' | 'allPersons'> & Partial<Pick<MembersRepo, 'participations'>>;
   /** Метки «Странный человек»; без репозитория (в тестах) меток нет. */
   strange?: Pick<StrangeRepo, 'all'>;
   /** Пол, поставленный вручную или моделью; без репозитория (в тестах) пол только из ФИО. */
@@ -43,7 +43,7 @@ export interface LoaderRepos {
  */
 export function createLoader(repos: LoaderRepos, opts: { timeZone?: string; assistantAvailable?: boolean | (() => Promise<boolean>) } = {}): () => Promise<ViewsInput> {
   return async () => {
-    const [groups, requests, participants, coordinators, rejectedGroups, audit, activity, activeProposals, restorable, placedNew, auto, lastRun, hints, assistantEnabled, members, persons] = await Promise.all([
+    const [groups, requests, participants, coordinators, rejectedGroups, audit, activity, activeProposals, restorable, placedNew, auto, lastRun, hints, assistantEnabled, members, persons, participations] = await Promise.all([
       repos.groups.forDashboard(),
       repos.requests.forDashboard(),
       repos.users.listRegistered(),
@@ -58,8 +58,9 @@ export function createLoader(repos: LoaderRepos, opts: { timeZone?: string; assi
       repos.settings.get<NonNullable<ViewsInput['matching']>['lastRun']>('matching.last_run'),
       repos.hints.all(),
       repos.settings.get<boolean>('assistant.enabled'),
-      repos.members.all(),
+      repos.members.participations ? undefined : repos.members.all(),
       repos.members.allPersons(),
+      repos.members.participations?.(),
     ]);
     const strange = repos.strange ? await repos.strange.all() : undefined;
     const geo = repos.geocode ? await repos.geocode.all() : undefined;
@@ -73,7 +74,8 @@ export function createLoader(repos: LoaderRepos, opts: { timeZone?: string; assi
       groups, requests, participants, coordinators, rejectedGroups, audit, activity, activeProposals, restorable, placedNew,
       matching: { auto: auto === true, notify: notify === true, fioResend, lastRun: lastRun ?? null },
       hints,
-      members,
+      members: members ?? [],
+      ...(participations ? { participations } : {}),
       persons,
       assistant: { available: (typeof opts.assistantAvailable === 'function' ? await opts.assistantAvailable() : opts.assistantAvailable) === true, enabled: assistantEnabled === true },
     };

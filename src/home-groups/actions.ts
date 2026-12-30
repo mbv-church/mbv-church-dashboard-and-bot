@@ -44,8 +44,23 @@ export function createActions(
       const force = body['force'];
       if (force !== undefined && typeof force !== 'boolean') return bad('Некорректное подтверждение.');
       const input: ApproveBody = { groupId: body['groupId'], ...(force === undefined ? {} : { force }) };
+      const selected = body['endMemberships'];
+      if (selected !== undefined) {
+        if (!Array.isArray(selected) || selected.length > 100) return bad('Некорректный список групп.');
+        const seen = new Set<number>([input.groupId]);
+        input.endMemberships = [];
+        for (const entry of selected) {
+          if (!isRecord(entry) || !isId(entry['groupId']) || seen.has(entry['groupId'])
+            || typeof entry['membershipKey'] !== 'string' || !/^m\d{1,19}p\d{1,19}$/.test(entry['membershipKey'])) {
+            return bad('Проверьте группы, из которых выходит человек.');
+          }
+          seen.add(entry['groupId']);
+          input.endMemberships.push({ groupId: entry['groupId'], membershipKey: entry['membershipKey'] });
+        }
+      }
       return placement.approve(requestId, input.groupId, actor, {
         force: input.force === true, defaultCapacity: opts.defaultCapacity,
+        ...(input.endMemberships?.length ? { endMemberships: input.endMemberships } : {}),
       });
     },
 

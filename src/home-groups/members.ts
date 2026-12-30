@@ -85,12 +85,17 @@ function parsePerson(src: Record<string, unknown>, base: PersonInput | null): Pe
 }
 
 export function createMembers(deps: {
-  members: Pick<MembersRepo, 'add' | 'addNewPerson' | 'findActive' | 'update' | 'archive' | 'findPerson' | 'createPerson' | 'updatePerson' | 'archivePerson'>;
+  members: Pick<MembersRepo, 'startPlacement' | 'add' | 'addNewPerson' | 'findActive' | 'update' | 'archive' | 'findPerson' | 'createPerson' | 'updatePerson' | 'archivePerson'>;
   audit: Pick<AuditRepo, 'write'>;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
   return {
+    async startPlacement(key: string, actor: string): Promise<{ ok: true; requestId: number } | Fail> {
+      const requestId = await deps.members.startPlacement(key, actor);
+      return requestId ? { ok: true, requestId } : notFound('Участие в группе не найдено. Обновите данные.');
+    },
+
     /** Добавить в состав: `personKey` (человек из справочника) или `newPerson` (новая карточка «по плюсу»). */
     async add(groupId: number, body: unknown, actor: string): Promise<{ ok: true; id: number; personKey: string } | Fail> {
       if (!isRecord(body)) return bad('Нужно выбрать человека или внести нового.');
@@ -105,7 +110,14 @@ export function createMembers(deps: {
       if (hasKey) {
         const ref = parsePersonKey(body['personKey']);
         if (!ref) return bad('Не удалось определить человека.');
-        result = await deps.members.add(groupId, ref, input, actor);
+        const move = body['moveFrom'];
+        if (move === undefined) result = await deps.members.add(groupId, ref, input, actor);
+        else {
+          if (!isRecord(move) || typeof move['groupId'] !== 'number' || !Number.isSafeInteger(move['groupId'])
+            || move['groupId'] <= 0 || move['groupId'] === groupId || typeof move['membershipKey'] !== 'string'
+            || !/^m[1-9]\d{0,18}p\d{1,19}$/.test(move['membershipKey'])) return bad('Проверьте исходную группу.');
+          result = await deps.members.add(groupId, ref, input, actor, { groupId:move['groupId'], membershipKey:move['membershipKey'] });
+        }
       } else {
         if (!isRecord(body['newPerson'])) return bad('Данные нового человека должны быть объектом.');
         const person = parsePerson(body['newPerson'], null);
@@ -113,6 +125,7 @@ export function createMembers(deps: {
         result = await deps.members.addNewPerson(groupId, person, input, actor);
       }
       if (!result.ok) {
+        if (result.reason === 'stale') return bad('Состав изменился. Обновите карточку и выберите группу заново.');
         if (result.reason === 'no_group') return notFound('Группа не найдена.');
         if (result.reason === 'no_person') return notFound('Человек не найден в справочнике.');
         return { ok: false, error: 'conflict', message: 'Этот человек уже в составе группы.' };
@@ -138,7 +151,7 @@ export function createMembers(deps: {
 
     async remove(id: number, actor: string): Promise<Outcome> {
       const current = await deps.members.findActive(id);
-      if (!current || !(await deps.members.archive(id))) return notFound('Человек в составе не найден.');
+      if (!current || !(await deps.members.archive(id, actor))) return notFound('Человек в составе не найден.');
       await deps.audit.write(actor, 'group.member.remove', 'group', current.group_id, { memberId: id });
       return { ok: true };
     },

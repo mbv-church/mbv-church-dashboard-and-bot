@@ -1,7 +1,7 @@
 import { useCanChange, useCanEditGroups } from '../../../shared/access';
 import { useState } from 'react';
 import type { GroupItem, PersonItem } from '@contracts';
-import { groupLine } from '../../../entities/format';
+import { formatDateFull, groupLine } from '../../../entities/format';
 import { useGroups } from '../../../shared/api/queries';
 import { ru } from '../../../shared/i18n/ru';
 import { useAppNav } from '../../../shared/nav';
@@ -9,6 +9,7 @@ import { Button, DrawerSection, Pill } from '../../../shared/ui';
 import { DeleteRecord } from '../DeleteRecord';
 import { ContactEditDialog } from '../../contact';
 import { IconButton, Pencil, PhoneTools } from '../../contact/ContactTools';
+import { StartPlacement } from './StartPlacement';
 import { AddToGroupDialog, type MoveFrom } from './AddToGroupDialog';
 import manage from '../Manage.module.css';
 import styles from './Members.module.css';
@@ -33,7 +34,7 @@ type RoleKind = 'leader' | 'coLeader' | 'member';
 /**
  * «Группы» в карточке человека: где он ведущий, соведущий и участник — код группы кнопкой (открывает группу) и
  * «Сменить» рядом. Участник, внесённый вручную, и соведущий переводятся в другую группу (`AddToGroupDialog` с `move`);
- * направленного через сервис меняют в его заявке, а ведущего не переводят — у группы должен остаться ведущий.
+ * участникам доступен повторный подбор, а ведущего не переводят — у группы должен остаться ведущий.
  * «+ Добавить в группу» ставит человека ещё в одну группу участником, ведущим или соведущим.
  */
 export function PersonGroups({ p }: { p: PersonItem }) {
@@ -50,6 +51,12 @@ export function PersonGroups({ p }: { p: PersonItem }) {
     { kind: 'member' as const, label: t.memberOf, codes: p.groups },
   ].filter((r) => r.codes.length > 0);
 
+  const since = (code: string) => {
+    const m = byCode.get(code)?.members.find((entry) => entry.personKey === p.key);
+    const date = m?.date ?? m?.placement?.date;
+    return date ? <span className={styles.hint}>с {formatDateFull(date)}</span> : null;
+  };
+
   const change = (kind: RoleKind, code: string) => {
     const g = byCode.get(code);
     if (!g || !canChange) return null;
@@ -58,10 +65,10 @@ export function PersonGroups({ p }: { p: PersonItem }) {
     if (kind === 'coLeader' && !canEditGroups) return null;
     const member = kind === 'member' ? g.members.find((m) => m.personKey === p.key) : undefined;
     if (member?.kind === 'placed') {
-      // Направлен через сервис: состав держит утверждённая заявка, и менять группу надо там (вернуть в работу).
+      // Старое решение остаётся доступно для просмотра. Повторный подбор запускается отдельно.
       return (
-        <Button size="sm" aria-label={t.changeInRequestAria(code)} onClick={() => nav.openRequest(member.id)}>
-          {t.changeInRequest}
+        <Button size="sm" aria-label={`Открыть заявку в ${code}`} onClick={() => nav.openRequest(member.id)}>
+          Заявка
         </Button>
       );
     }
@@ -91,6 +98,7 @@ export function PersonGroups({ p }: { p: PersonItem }) {
               {r.codes.map((code) => (
                 <div key={code} className={styles.codes}>
                   <GroupCode code={code} byCode={byCode} />
+                  {r.kind === 'member' && since(code)}
                   {change(r.kind, code)}
                 </div>
               ))}
@@ -99,6 +107,7 @@ export function PersonGroups({ p }: { p: PersonItem }) {
         ))
       )}
       <div className={styles.addRow} hidden={!canChange}>
+        {canChange && p.groups.length > 0 && /^[up]/.test(p.key) && <StartPlacement personKey={p.key} fio={p.fio} />}
         <Button
           aria-label={t.addToGroupAria(p.fio)}
           onClick={() => {
