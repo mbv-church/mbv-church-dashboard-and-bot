@@ -9,7 +9,7 @@ on:
 jobs:
   test:
     name: Проверки (typecheck, тесты, сборка образа)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     concurrency:
       group: ci-tests-${{ github.ref }}
       cancel-in-progress: true
@@ -86,7 +86,7 @@ jobs:
     needs: test
     # Деплоим только после мержа в main — не на каждый пуш в PR-ветку.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     concurrency:
       # Без cancel-in-progress: если мерж случится второй раз, пока первый
       # деплой ещё выкладывается, второй дождётся очереди, а не оборвёт первый
