@@ -7,6 +7,7 @@ import { GroupDirectionsRepo } from '../src/db/repos/groupDirections.repo.js';
 import { GroupsRepo } from '../src/db/repos/groups.repo.js';
 import { RequestsRepo } from '../src/db/repos/requests.repo.js';
 import { UsersRepo } from '../src/db/repos/users.repo.js';
+import { closeGroup } from '../src/home-groups/closeGroup.js';
 import { createManager } from '../src/home-groups/manage.js';
 import { seedUser, setupTestDb, truncateAll } from './helpers/testDb.js';
 
@@ -497,4 +498,23 @@ test('закрытие группы завершает только её сос�
     .toEqual([{person_id:a,responsible:null},{person_id:b,responsible:'Игорь'}]);
   expect((await db.query("SELECT id FROM audit_log WHERE action='request.from_closed_group'")).rowCount).toBe(2);
   expect(await manager().updateGroup(id, { fields, closure }, 'а')).toMatchObject({ok:false});
+});
+
+test('ошибка сохранения статуса откатывает выход из группы, создание заявки и запись истории', async () => {
+  const id = await group();
+  await db.query("WITH p AS (INSERT INTO persons(full_name) VALUES ('А') RETURNING id) INSERT INTO group_members(group_id,person_id) SELECT $1,id FROM p", [id]);
+  const { rows: [member] } = await db.query('SELECT * FROM current_group_members WHERE group_id=$1', [id]);
+  const selection = [{ key: member.person_key, version: member.membership_key, match: true }];
+  expect(await closeGroup(db, id, 'координатор', selection, async () => false)).toMatchObject({ ok: false, error: 'conflict' });
+  expect((await db.query('SELECT membership_key FROM current_group_members WHERE group_id=$1', [id])).rows)
+    .toEqual([{ membership_key: member.membership_key }]);
+  expect((await db.query('SELECT id FROM requests')).rowCount).toBe(0);
+  expect((await db.query("SELECT id FROM audit_log WHERE action='request.from_closed_group'")).rowCount).toBe(0);
+});
+
+test('пустую группу можно закрыть без заявок', async () => {
+  const id = await group();
+  expect(await manager().updateGroup(id, { fields: { status: 'Закрыта' }, closure: [] }, 'координатор')).toEqual({ ok: true });
+  expect((await g(id)).status).toBe('Закрыта');
+  expect((await db.query('SELECT id FROM requests')).rowCount).toBe(0);
 });
